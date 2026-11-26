@@ -1,103 +1,151 @@
 import Foundation
 import UserNotifications
+import QuartzCore
 
 private struct AnalyzeResponse: Decodable {
     let request_id: String
     let status: String
-    let frame_index: Int?
     let word: String?
-    let sense_idx: Int?
     let dictionary_meaning: String?
+    let timestamp: Double?
+    let sense_idx: Int?
+    let message: String?
 }
 
 final class Analyzer {
     private let lock = NSLock()
-    private var task: URLSessionDataTask?
+    private var busy = false
+    private var stopped = false
     private var activeID: String?
-    private var activeFrames: [Data] = []
+    private var snapshot: [Data] = []
+    private var videoURL: URL?
+    private var task: URLSessionDataTask?
+    private var timer: DispatchSourceTimer?
+    private var uploadStarted = 0.0
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = PrototypeConfig.clientDeadline
+        config.timeoutIntervalForRequest = PrototypeConfig.clientDeadline
+        return URLSession(configuration: config)
+    }()
 
-    private func setStatus(_ value: String) {
-        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(value, forKey: "analysisStatus")
-    }
+    var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return busy }
 
     func stop() {
         lock.lock()
-        defer { lock.unlock() }
-        task?.cancel()
-        task = nil
-        activeID = nil
-        activeFrames.removeAll()
+        stopped = true
+        let id = activeID
+        if let id { finishLocked(id: id, event: "STOPPED", message: "Broadcast đã dừng") }
+        else { ActivityLog.append("STOPPED", message: "Broadcast đã dừng") }
+        lock.unlock()
     }
 
-    func analyze(_ frames: [Data]) {
-        stop()
-        guard frames.count == PrototypeConfig.rollingFrameCount else { return }
-        let id = UUID().uuidString
+    func prepare(snapshot frames: [Data], uploaded: @escaping (Double?) -> Void) {
         lock.lock()
+        guard !busy, !stopped else { lock.unlock(); uploaded(nil); return }
+        busy = true
+        let id = UUID().uuidString
         activeID = id
-        activeFrames = frames
+        snapshot = frames
         lock.unlock()
-        let boundary = "Boundary-\(id)"
-        var body = Data()
-        func append(_ value: String) { body.append(Data(value.utf8)) }
-        append("--\(boundary)\r\nContent-Disposition: form-data; name=\"request_id\"\r\n\r\n\(id)\r\n")
-        for (index, frame) in frames.enumerated() {
-            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"frame_\(index)\"; filename=\"frame.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n")
-            body.append(frame)
-            append("\r\n")
-        }
-        append("--\(boundary)--\r\n")
-        var request = URLRequest(url: PrototypeConfig.backendURL)
-        request.httpMethod = "POST"
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
-        request.timeoutInterval = PrototypeConfig.requestTimeoutSeconds
-        let newTask = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            guard let self else { return }
+        VideoRecorder.makeVideo(from: frames) { [weak self] url in
+            guard let self else { if let url { try? FileManager.default.removeItem(at: url) }; return }
             self.lock.lock()
-            defer { self.lock.unlock() }
-            guard self.activeID == id else { return }
-            if let error {
-                NSLog("ScreenSampler analyze request failed: %@", error.localizedDescription)
-                ActivityLog.append("Request lỗi: \(error.localizedDescription)")
-                self.setStatus("Lỗi gửi request: \(error.localizedDescription)")
+            guard self.activeID == id, !self.stopped else {
+                self.lock.unlock()
+                if let url { try? FileManager.default.removeItem(at: url) }
+                uploaded(nil)
                 return
             }
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                NSLog("ScreenSampler analyze HTTP status: %d", (response as? HTTPURLResponse)?.statusCode ?? -1)
-                ActivityLog.append("HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
-                self.setStatus("Server trả HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
+            guard let url else {
+                self.finishLocked(id: id, event: "SKIPPED", message: "Không dựng được MP4")
+                self.lock.unlock()
+                uploaded(nil)
                 return
             }
-            guard let data, let result = try? JSONDecoder().decode(AnalyzeResponse.self, from: data) else {
-                NSLog("ScreenSampler analyze response decode failed")
-                ActivityLog.append("Không đọc được response")
-                self.setStatus("Không đọc được response")
+            self.videoURL = url
+            guard let video = try? Data(contentsOf: url) else {
+                self.finishLocked(id: id, event: "SKIPPED", message: "Không đọc được MP4")
+                self.lock.unlock()
+                uploaded(nil)
                 return
             }
-            guard result.request_id == id else {
-                NSLog("ScreenSampler analyze request ID mismatch")
-                ActivityLog.append("Response sai request ID")
+            let boundary = "Boundary-\(id)"
+            var body = Data()
+            func append(_ text: String) { body.append(Data(text.utf8)) }
+            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"request_id\"\r\n\r\n\(id)\r\n")
+            append("--\(boundary)\r\nContent-Disposition: form-data; name=\"video\"; filename=\"screen.mp4\"\r\nContent-Type: video/mp4\r\n\r\n")
+            body.append(video)
+            append("\r\n--\(boundary)--\r\n")
+            var request = URLRequest(url: PrototypeConfig.backendURL)
+            request.httpMethod = "POST"
+            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+            let newTask = self.session.dataTask(with: request) { [weak self] data, response, error in
+                self?.handle(id: id, data: data, response: response, error: error)
+            }
+            self.task = newTask
+            self.uploadStarted = CACurrentMediaTime()
+            let deadline = DispatchSource.makeTimerSource(queue: .global())
+            deadline.schedule(deadline: .now() + PrototypeConfig.clientDeadline)
+            deadline.setEventHandler { [weak self] in self?.timeout(id: id) }
+            self.timer = deadline
+            deadline.resume()
+            ActivityLog.append("SENT", requestID: id, message: "Đã gửi MP4")
+            self.setStatus("Đã gửi request")
+            newTask.resume()
+            let started = self.uploadStarted
+            self.lock.unlock()
+            uploaded(started)
+        }
+    }
+
+    private func timeout(id: String) {
+        lock.lock()
+        if activeID == id { finishLocked(id: id, event: "CLIENT_TIMEOUT", message: "Quá \(Int(PrototypeConfig.clientDeadline)) giây") }
+        lock.unlock()
+    }
+
+    private func handle(id: String, data: Data?, response: URLResponse?, error: Error?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard activeID == id, !stopped else { return }
+        if CACurrentMediaTime() - uploadStarted >= PrototypeConfig.clientDeadline {
+            finishLocked(id: id, event: "CLIENT_TIMEOUT", message: "Response đến muộn")
+            return
+        }
+        if let error {
+            finishLocked(id: id, event: "NETWORK_ERROR", message: error.localizedDescription)
+            return
+        }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            finishLocked(id: id, event: "ERROR", message: "HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
+            return
+        }
+        guard let data, let result = try? JSONDecoder().decode(AnalyzeResponse.self, from: data) else {
+            finishLocked(id: id, event: "ERROR", message: "Response không hợp lệ")
+            return
+        }
+        guard result.request_id == id else { return }
+        switch result.status {
+        case "FOUND":
+            guard let timestamp = result.timestamp, timestamp.isFinite, timestamp >= 0,
+                  let word = result.word, !word.isEmpty,
+                  let meaning = result.dictionary_meaning, !meaning.isEmpty,
+                  !snapshot.isEmpty else {
+                finishLocked(id: id, event: "ERROR", message: "FOUND thiếu dữ liệu")
                 return
             }
-            guard result.status == "FOUND" else {
-                NSLog("ScreenSampler analyze status: %@", result.status)
-                ActivityLog.append("Response: \(result.status)")
-                self.setStatus("Response: \(result.status)")
+            let position = timestamp * Double(PrototypeConfig.videoFPS)
+            let index = position >= Double(snapshot.count - 1) ? snapshot.count - 1 : max(0, Int(position.rounded()))
+            let stored = StoredResult(requestID: id, word: word, senseIndex: result.sense_idx ?? 0,
+                                      meaning: meaning, createdAt: Date())
+            guard ResultStore.save(stored, image: snapshot[index]) else {
+                finishLocked(id: id, event: "ERROR", message: "Không lưu được kết quả")
                 return
             }
-            guard
-                  let index = result.frame_index, self.activeFrames.indices.contains(index),
-                  let word = result.word, let sense = result.sense_idx,
-                  let meaning = result.dictionary_meaning else {
-                NSLog("ScreenSampler analyze FOUND response missing fields")
-                ActivityLog.append("Response FOUND thiếu dữ liệu")
-                return
-            }
-            let stored = StoredResult(requestID: id, word: word, senseIndex: sense, meaning: meaning, createdAt: Date())
-            guard ResultStore.save(stored, image: self.activeFrames[index]) else {
-                ActivityLog.append("Không lưu được kết quả vào App Group")
-                self.setStatus("Không lưu được kết quả vào App Group")
+            if stopped || UserDefaults(suiteName: PrototypeConfig.appGroup)?.bool(forKey: "stopRequested") == true {
+                finishLocked(id: id, event: "STOPPED", message: "Broadcast đã dừng")
                 return
             }
             let content = UNMutableNotificationContent()
@@ -106,20 +154,31 @@ final class Analyzer {
             content.sound = .default
             content.userInfo = ["request_id": id]
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
-                if let error {
-                    NSLog("ScreenSampler notification scheduling failed: %@", error.localizedDescription)
-                    ActivityLog.append("Lỗi thông báo: \(error.localizedDescription)")
-                    self.setStatus("Lỗi thông báo: \(error.localizedDescription)")
-                } else {
-                    NSLog("ScreenSampler notification scheduled for request %@", id)
-                    ActivityLog.append("Đã tạo thông báo: \(word)")
-                    self.setStatus("Đã gửi thông báo: \(word)")
-                }
+                if let error { ActivityLog.append("ERROR", requestID: id, message: error.localizedDescription) }
             }
+            finishLocked(id: id, event: "FOUND", message: "\(word) — \(meaning)")
+        case "NONE", "ERROR", "LLM_TIMEOUT":
+            finishLocked(id: id, event: result.status, message: result.message ?? "")
+        default:
+            finishLocked(id: id, event: "ERROR", message: "Status không hợp lệ")
         }
-        lock.lock()
-        task = newTask
-        lock.unlock()
-        newTask.resume()
+    }
+
+    private func finishLocked(id: String, event: String, message: String) {
+        task?.cancel()
+        timer?.cancel()
+        timer = nil
+        task = nil
+        if let videoURL { try? FileManager.default.removeItem(at: videoURL) }
+        videoURL = nil
+        snapshot.removeAll()
+        activeID = nil
+        busy = false
+        ActivityLog.append(event, requestID: id, message: message)
+        setStatus("\(event): \(message)")
+    }
+
+    private func setStatus(_ status: String) {
+        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(status, forKey: "analysisStatus")
     }
 }

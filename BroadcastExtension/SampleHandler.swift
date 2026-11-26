@@ -1,78 +1,138 @@
 import ReplayKit
-import CoreMedia
 import QuartzCore
 
 final class SampleHandler: RPBroadcastSampleHandler {
-    private let encoder = FrameEncoder(maxDimension: PrototypeConfig.resizeMaxDimension, jpegQuality: PrototypeConfig.jpegQuality)
+    private let encoder = FrameEncoder()
     private let analyzer = Analyzer()
-    private var frames: [Data] = []
-    private var lastSample = 0.0
-    private var lastAnalysis = 0.0
+    private let scheduleLock = NSLock()
+    private let stopLock = NSLock()
+    private let frameLock = NSLock()
+    private var stopTimer: DispatchSourceTimer?
+    private var frames: [(time: Double, image: Data)] = []
+    private var lastSample = -Double.infinity
+    private var nextSend = 0.0
     private var paused = false
+    private var stopped = false
 
-    override func broadcastStarted(withSetupInfo setupInfo: [String : NSObject]?) {
+    override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         let now = CACurrentMediaTime()
-        lastSample = now - PrototypeConfig.captureIntervalSeconds
-        lastAnalysis = now
+        frameLock.lock()
         frames.removeAll()
+        frameLock.unlock()
+        lastSample = -Double.infinity
+        nextSend = now + PrototypeConfig.sendInterval
         paused = false
+        stopped = false
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.set(false, forKey: "stopRequested")
         shared?.set(true, forKey: "broadcastActive")
-        shared?.set(Date().addingTimeInterval(PrototypeConfig.analysisIntervalSeconds).timeIntervalSince1970, forKey: "nextAnalysisAt")
-        shared?.set("Đang thu thập ảnh", forKey: "analysisStatus")
-        ActivityLog.append("Broadcast bắt đầu; request đầu sau 10 giây")
+        shared?.set(Date().addingTimeInterval(PrototypeConfig.sendInterval).timeIntervalSince1970, forKey: "nextAnalysisAt")
+        shared?.set("Đang lấy mẫu", forKey: "analysisStatus")
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        timer.setEventHandler { [weak self] in self?.checkStopRequested() }
+        stopTimer = timer
+        timer.resume()
     }
 
     override func broadcastPaused() {
         paused = true
-        ActivityLog.append("Broadcast tạm dừng")
-        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set("Đã tạm dừng", forKey: "analysisStatus")
+        frameLock.lock()
+        frames.removeAll()
+        frameLock.unlock()
     }
     override func broadcastResumed() {
         paused = false
-        lastAnalysis = CACurrentMediaTime()
-        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
-        shared?.set(Date().addingTimeInterval(PrototypeConfig.analysisIntervalSeconds).timeIntervalSince1970, forKey: "nextAnalysisAt")
-        shared?.set("Đang thu thập ảnh", forKey: "analysisStatus")
-        ActivityLog.append("Broadcast tiếp tục")
+        scheduleLock.lock()
+        nextSend = CACurrentMediaTime() + PrototypeConfig.sendInterval
+        scheduleLock.unlock()
+        frameLock.lock()
+        frames.removeAll()
+        frameLock.unlock()
     }
     override func broadcastFinished() {
+        stopBroadcast(requestedByUser: false)
+    }
+
+    override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
+        stopLock.lock()
+        let isStopped = stopped
+        stopLock.unlock()
+        guard sampleBufferType == .video, !paused, !isStopped else { return }
+        if UserDefaults(suiteName: PrototypeConfig.appGroup)?.bool(forKey: "stopRequested") == true {
+            stopBroadcast(requestedByUser: true)
+            return
+        }
+        let now = CACurrentMediaTime()
+        if now - lastSample >= 1.0 / Double(PrototypeConfig.videoFPS) {
+            lastSample = now
+            if let jpeg = encoder.encodeJPEG(from: sampleBuffer) {
+                frameLock.lock()
+                stopLock.lock()
+                if !stopped { frames.append((now, jpeg)) }
+                stopLock.unlock()
+                frames.removeAll { now - $0.time >= PrototypeConfig.bufferSeconds }
+                frameLock.unlock()
+            }
+        }
+        scheduleLock.lock()
+        guard now >= nextSend else { scheduleLock.unlock(); return }
+        nextSend += PrototypeConfig.sendInterval
+        if nextSend <= now { nextSend = now + PrototypeConfig.sendInterval }
+        let next = nextSend
+        scheduleLock.unlock()
+        stopLock.lock()
+        if !stopped {
+            UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(Date().addingTimeInterval(next - now).timeIntervalSince1970, forKey: "nextAnalysisAt")
+        }
+        let shouldSkip = stopped
+        stopLock.unlock()
+        guard !shouldSkip else { return }
+        guard !analyzer.isBusy else { ActivityLog.append("SKIPPED", message: "Request trước chưa xong"); return }
+        frameLock.lock()
+        let snapshot = frames.map(\.image)
+        frameLock.unlock()
+        guard !snapshot.isEmpty else { ActivityLog.append("SKIPPED", message: "Bộ đệm trống"); return }
+        analyzer.prepare(snapshot: snapshot) { [weak self] uploadAt in
+            guard let self else { return }
+            self.stopLock.lock()
+            if let uploadAt, !self.stopped {
+                self.scheduleLock.lock()
+                self.nextSend = uploadAt + PrototypeConfig.sendInterval
+                let next = self.nextSend
+                self.scheduleLock.unlock()
+                UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(Date().addingTimeInterval(next - CACurrentMediaTime()).timeIntervalSince1970, forKey: "nextAnalysisAt")
+            }
+            self.stopLock.unlock()
+        }
+    }
+    private func checkStopRequested() {
+        if UserDefaults(suiteName: PrototypeConfig.appGroup)?.bool(forKey: "stopRequested") == true {
+            stopBroadcast(requestedByUser: true)
+        }
+    }
+
+    private func stopBroadcast(requestedByUser: Bool) {
+        stopLock.lock()
+        guard !stopped else { stopLock.unlock(); return }
+        stopped = true
+        stopLock.unlock()
+        stopTimer?.cancel()
+        stopTimer = nil
         analyzer.stop()
+        frameLock.lock()
         frames.removeAll()
+        frameLock.unlock()
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.set(false, forKey: "broadcastActive")
         shared?.removeObject(forKey: "nextAnalysisAt")
         shared?.set("Đã dừng", forKey: "analysisStatus")
-        ActivityLog.append("Broadcast đã dừng")
-    }
-
-    override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
-        guard sampleBufferType == .video, !paused else { return }
-        if UserDefaults(suiteName: PrototypeConfig.appGroup)?.bool(forKey: "stopRequested") == true {
-            analyzer.stop()
-            UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(false, forKey: "broadcastActive")
-            ActivityLog.append("Người dùng yêu cầu dừng")
-            finishBroadcastWithError(NSError(domain: "ScreenSampler", code: 0, userInfo: [NSLocalizedDescriptionKey: "Broadcast stopped by user"]))
-            return
-        }
-        let now = CACurrentMediaTime()
-        if now - lastSample >= PrototypeConfig.captureIntervalSeconds {
-            lastSample = now
-            autoreleasepool {
-                if let jpeg = encoder.encodeJPEG(from: sampleBuffer) {
-                    frames.append(jpeg)
-                    if frames.count > PrototypeConfig.rollingFrameCount { frames.removeFirst() }
-                }
+        if requestedByUser {
+            DispatchQueue.main.async { [weak self] in
+                self?.finishBroadcastWithError(NSError(domain: "ScreenSampler", code: 0,
+                    userInfo: [NSLocalizedDescriptionKey: "Broadcast stopped by user"]))
             }
         }
-        if now - lastAnalysis >= PrototypeConfig.analysisIntervalSeconds {
-            lastAnalysis = now
-            let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
-            shared?.set(Date().addingTimeInterval(PrototypeConfig.analysisIntervalSeconds).timeIntervalSince1970, forKey: "nextAnalysisAt")
-            shared?.set(frames.count == PrototypeConfig.rollingFrameCount ? "Đang gửi request" : "Chưa đủ 7 ảnh", forKey: "analysisStatus")
-            ActivityLog.append(frames.count == PrototypeConfig.rollingFrameCount ? "Gửi 7 ảnh tới server" : "Bỏ qua: mới có \(frames.count)/7 ảnh")
-            analyzer.analyze(frames)
-        }
     }
+
 }

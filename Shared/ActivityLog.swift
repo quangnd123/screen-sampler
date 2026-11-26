@@ -1,26 +1,29 @@
 import Foundation
 
-/// Small text-only log shared by the app and its broadcast extension.
-enum ActivityLog {
-    private static let key = "activityLog"
-    private static let lock = NSLock()
-    private static let formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
+struct LogEntry: Codable, Identifiable {
+    let id: UUID
+    let date: Date
+    let requestID: String?
+    let event: String
+    let message: String
+}
 
-    static func append(_ message: String) {
+enum ActivityLog {
+    private static let key = "activityLogV2"
+    private static let lock = NSLock()
+
+    static func append(_ event: String, requestID: String? = nil, message: String = "") {
         lock.lock()
         defer { lock.unlock() }
         guard let shared = UserDefaults(suiteName: PrototypeConfig.appGroup) else { return }
-        var entries = shared.stringArray(forKey: key) ?? []
-        entries.append("\(formatter.string(from: Date()))  \(message)")
-        shared.set(Array(entries.suffix(40)), forKey: key)
+        var entries = (shared.data(forKey: key).flatMap { try? JSONDecoder().decode([LogEntry].self, from: $0) }) ?? []
+        entries.insert(LogEntry(id: UUID(), date: Date(), requestID: requestID, event: event, message: message), at: 0)
+        shared.set(try? JSONEncoder().encode(Array(entries.prefix(PrototypeConfig.logMax))), forKey: key)
     }
 
-    static func entries() -> [String] {
-        UserDefaults(suiteName: PrototypeConfig.appGroup)?.stringArray(forKey: key) ?? []
+    static func entries() -> [LogEntry] {
+        guard let data = UserDefaults(suiteName: PrototypeConfig.appGroup)?.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([LogEntry].self, from: data)) ?? []
     }
 
     static func clear() {

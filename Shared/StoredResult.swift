@@ -37,7 +37,7 @@ enum ResultStore {
                 guard let data = try? Data(contentsOf: file) else { return nil }
                 return try? JSONDecoder().decode(StoredResult.self, from: data)
             }.sorted { $0.createdAt > $1.createdAt }
-            for old in results.dropFirst(PrototypeConfig.maxStoredNotifications) {
+            for old in results.dropFirst(PrototypeConfig.maxResults) {
                 try? FileManager.default.removeItem(at: folder.appendingPathComponent(old.id + ".json"))
                 try? FileManager.default.removeItem(at: folder.appendingPathComponent(old.id + ".jpg"))
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [old.id])
