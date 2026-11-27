@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
         ActivityLog.append("NOTIFICATION_PRESENT", requestID: notification.request.identifier, message: "iOS yêu cầu app hiển thị banner")
+        center.getNotificationSettings { settings in
+            ActivityLog.append("NOTIFICATION_SETTINGS", requestID: notification.request.identifier,
+                               message: "alert=\(settings.alertSetting == .enabled), banner=\(settings.alertStyle != .none), summary=\(settings.scheduledDeliverySetting == .enabled)")
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
