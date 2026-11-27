@@ -33,6 +33,17 @@ struct ContentView: View {
             }
             Text("Gửi video từ \(Int(PrototypeConfig.bufferSeconds)) giây gần nhất mỗi \(Int(PrototypeConfig.sendInterval)) giây.")
                 .font(.footnote).foregroundStyle(.secondary)
+            Button("Thử banner") {
+                let content = UNMutableNotificationContent()
+                content.title = "ScreenSampler"
+                content.body = "Kiểm tra banner"
+                content.sound = .default
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID())", content: content, trigger: nil)) { error in
+                    ActivityLog.append(error == nil ? "TEST_NOTIFICATION_SENT" : "ERROR",
+                                       message: error?.localizedDescription ?? "Đã gửi thông báo thử")
+                }
+            }
+            .buttonStyle(.bordered)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 VStack(alignment: .leading) {
                     HStack {

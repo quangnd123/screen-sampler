@@ -15,8 +15,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var stopped = false
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+        ActivityLog.append("EXTENSION_ENTERED", message: "ReplayKit đã gọi BroadcastExtension")
         guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PrototypeConfig.appGroup) != nil,
               let shared = UserDefaults(suiteName: PrototypeConfig.appGroup) else {
+            ActivityLog.append("APP_GROUP_ERROR", message: "BroadcastExtension không mở được App Group")
             finishBroadcastWithError(NSError(domain: "ScreenSampler", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "App Group chưa được cấu hình cho Broadcast Extension"]))
             return
