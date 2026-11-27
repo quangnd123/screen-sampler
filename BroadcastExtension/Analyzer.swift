@@ -155,12 +155,15 @@ final class Analyzer {
             content.userInfo = ["request_id": id]
             let notificationCenter = UNUserNotificationCenter.current()
             notificationCenter.getNotificationSettings { settings in
-                if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled {
-                    ActivityLog.append("NOTIFICATIONS_OFF", requestID: id, message: "Bật banner cho ScreenSampler trong Cài đặt iPhone")
+                if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled || settings.alertStyle == .none {
+                    ActivityLog.append("NOTIFICATIONS_OFF", requestID: id, message: "Bật Banner cho ScreenSampler trong Cài đặt iPhone")
+                } else if settings.scheduledDeliverySetting == .enabled {
+                    ActivityLog.append("NOTIFICATIONS_DELAYED", requestID: id, message: "Chọn Gửi ngay thay vì Tóm tắt theo lịch trong Cài đặt iPhone")
                 }
             }
             notificationCenter.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
                 if let error { ActivityLog.append("ERROR", requestID: id, message: error.localizedDescription) }
+                else { ActivityLog.append("NOTIFICATION_SENT", requestID: id, message: "Đã chuyển thông báo cho iOS") }
             }
             finishLocked(id: id, event: "FOUND", message: "\(word) — \(meaning)")
         case "NONE", "ERROR", "LLM_TIMEOUT":

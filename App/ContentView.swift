@@ -21,10 +21,11 @@ struct ContentView: View {
                 let groupAvailable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PrototypeConfig.appGroup) != nil
                 let _ = shared?.synchronize()
                 let active = shared?.bool(forKey: "broadcastActive") ?? false
+                let screenCaptured = UIScreen.main.isCaptured
                 let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
                 VStack {
-                    Text(groupAvailable ? (active ? "Gửi request sau \(remaining) giây" : "Chưa bắt đầu broadcast") : "App Group chưa được cấu hình")
+                    Text(groupAvailable ? (active ? "Gửi request sau \(remaining) giây" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast")) : "App Group chưa được cấu hình")
                         .font(.headline)
                     Text(groupAvailable ? (shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu") : "Kiểm tra App Group trong Signing & Capabilities của app và Broadcast Extension")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -71,7 +72,7 @@ struct ContentView: View {
                         if let error { ActivityLog.append("ERROR", message: "Quyền thông báo: \(error.localizedDescription)") }
                         else if !granted { ActivityLog.append("NOTIFICATIONS_OFF", message: "Bật thông báo cho ScreenSampler trong Cài đặt iPhone") }
                     }
-                } else if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled {
+                } else if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled || settings.alertStyle == .none || settings.scheduledDeliverySetting == .enabled {
                     DispatchQueue.main.async { showNotificationSettings = true }
                 }
             }
@@ -87,7 +88,7 @@ struct ContentView: View {
             }
             Button("Để sau", role: .cancel) {}
         } message: {
-            Text("Cho phép thông báo và bật Banner để thấy từ mới khi có kết quả.")
+            Text("Cho phép thông báo, bật Banner và chọn Gửi ngay để thấy từ mới khi có kết quả.")
         }
     }
 }
