@@ -1,7 +1,7 @@
 import Foundation
 
 enum PrototypeConfig {
-    static let appGroup = "group.com.example.ScreenSampler"
+    static let appGroup = "group.com.example.VocabReminder.5LR6Q5SV66"
     static let backendURL = URL(string: "http://100.99.124.75:8000/analyze")!
     static let scaleHeight: Int? = 960
     static let videoFPS = 1
