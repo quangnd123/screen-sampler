@@ -4,12 +4,13 @@ import UserNotifications
 struct ContentView: View {
     let delegate: AppDelegate
     @State private var selectedResult: ResultSelection?
+    @State private var showNotificationSettings = false
 
     var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "text.book.closed").font(.system(size: 48))
             Text("Contextual Vocabulary").font(.title.bold())
-            Text("Nhấn Start, xác nhận chia sẻ màn hình, rồi chuyển sang ứng dụng khác.")
+            Text("Nhấn Start để chia sẻ màn hình. Dừng bằng biểu tượng ghi màn hình màu đỏ hoặc Trung tâm điều khiển.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             VStack(spacing: 6) {
                 Text("Start").font(.headline)
@@ -29,12 +30,6 @@ struct ContentView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Button("Stop") {
-                let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
-                shared?.set(true, forKey: "stopRequested")
-                shared?.removeObject(forKey: "nextAnalysisAt")
-            }
-                .buttonStyle(.bordered)
             Text("Gửi video từ \(Int(PrototypeConfig.bufferSeconds)) giây gần nhất mỗi \(Int(PrototypeConfig.sendInterval)) giây.")
                 .font(.footnote).foregroundStyle(.secondary)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
@@ -69,15 +64,30 @@ struct ContentView: View {
         }
         .padding()
         .onAppear {
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
-                if let error { ActivityLog.append("ERROR", message: "Quyền thông báo: \(error.localizedDescription)") }
-                else if !granted { ActivityLog.append("NOTIFICATIONS_OFF", message: "Bật thông báo cho ScreenSampler trong Cài đặt iPhone") }
+            let center = UNUserNotificationCenter.current()
+            center.getNotificationSettings { settings in
+                if settings.authorizationStatus == .notDetermined {
+                    center.requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
+                        if let error { ActivityLog.append("ERROR", message: "Quyền thông báo: \(error.localizedDescription)") }
+                        else if !granted { ActivityLog.append("NOTIFICATIONS_OFF", message: "Bật thông báo cho ScreenSampler trong Cài đặt iPhone") }
+                    }
+                } else if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled {
+                    DispatchQueue.main.async { showNotificationSettings = true }
+                }
             }
             delegate.onSelect = { id in selectedResult = ResultSelection(id: id) }
             if let id = delegate.selectedRequestID { selectedResult = ResultSelection(id: id) }
         }
         .sheet(item: $selectedResult) { selection in
             ResultDetail(requestID: selection.id)
+        }
+        .alert("Bật thông báo", isPresented: $showNotificationSettings) {
+            Button("Mở Cài đặt") {
+                UIApplication.shared.open(URL(string: UIApplication.openNotificationSettingsURLString)!)
+            }
+            Button("Để sau", role: .cancel) {}
+        } message: {
+            Text("Cho phép thông báo và bật Banner để thấy từ mới khi có kết quả.")
         }
     }
 }
