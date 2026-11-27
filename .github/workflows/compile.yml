@@ -31,17 +31,22 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Package unsigned IPA
+      - name: Package IPA with App Group entitlements
         run: |
           set -e
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)
           test -n "$APP"
+          EXT=$(find "$APP/PlugIns" -maxdepth 1 -name '*.appex' -print -quit)
+          test -n "$EXT"
+          codesign --force --sign - --entitlements Config/BroadcastExtension.entitlements "$EXT"
+          codesign --force --sign - --entitlements Config/App.entitlements "$APP"
+          codesign --verify --deep --strict "$APP"
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -qry ScreenSampler-unsigned.ipa Payload
+          zip -qry ScreenSampler.ipa Payload
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ScreenSampler-unsigned-ipa
-          path: ScreenSampler-unsigned.ipa
+          name: ScreenSampler-ipa
+          path: ScreenSampler.ipa
