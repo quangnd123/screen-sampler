@@ -10,6 +10,18 @@ struct ContentView: View {
         VStack(spacing: 20) {
             Image(systemName: "text.book.closed").font(.system(size: 48))
             Text("Contextual Vocabulary").font(.title.bold())
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Trước khi dùng, bật 2 cài đặt thông báo:").bold()
+                Text("1. Settings → Notifications → Screen Sharing → Allow Notifications.")
+                Text("2. ScreenSampler → Allow Notifications, Banners và Immediate Delivery.")
+                Button("Mở thông báo ScreenSampler") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text("Nhấn Start để chia sẻ màn hình. Dừng bằng biểu tượng ghi màn hình màu đỏ hoặc Trung tâm điều khiển.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             VStack(spacing: 6) {
