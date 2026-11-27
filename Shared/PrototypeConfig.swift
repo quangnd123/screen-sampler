@@ -9,6 +9,6 @@ enum PrototypeConfig {
     static let sendInterval = 10.0
     static let clientDeadline = 9.0
     static let jpegQuality: CGFloat = 0.8
-    static let maxResults = 5
+    static let maxResults = logMax
     static let logMax = 100
 }

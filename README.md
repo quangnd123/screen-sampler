@@ -1,6 +1,6 @@
 # Contextual Vocabulary prototype
 
-ReplayKit samples one original size JPEG per second and keeps the latest three seconds. Every 10 seconds it creates a resized H.264 MP4 from a snapshot and sends it to `POST /analyze`. The first upload starts after 10 seconds. A response must arrive within 14 seconds of upload start; an upload still in progress at the next interval is skipped. Results retain the original JPEG, and both notifications and `FOUND` log entries open the same result page. The app keeps five results and 100 log events.
+ReplayKit samples one original size JPEG per second and keeps the latest three seconds. Every 10 seconds it creates a resized H.264 MP4 from a snapshot and sends it to `POST /analyze`. The first upload starts after 10 seconds. A response must arrive within 9 seconds of upload start; an upload still in progress at the next interval is skipped. Results retain the original JPEG, and both notifications and `FOUND` log entries open the same result page. The app keeps up to 100 results and 100 log events.
 
 ## Run
 

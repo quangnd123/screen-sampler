@@ -153,7 +153,13 @@ final class Analyzer {
             content.body = meaning
             content.sound = .default
             content.userInfo = ["request_id": id]
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+            let notificationCenter = UNUserNotificationCenter.current()
+            notificationCenter.getNotificationSettings { settings in
+                if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled {
+                    ActivityLog.append("NOTIFICATIONS_OFF", requestID: id, message: "Bật banner cho ScreenSampler trong Cài đặt iPhone")
+                }
+            }
+            notificationCenter.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
                 if let error { ActivityLog.append("ERROR", requestID: id, message: error.localizedDescription) }
             }
             finishLocked(id: id, event: "FOUND", message: "\(word) — \(meaning)")

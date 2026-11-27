@@ -3,8 +3,7 @@ import UserNotifications
 
 struct ContentView: View {
     let delegate: AppDelegate
-    @State private var selectedID: String?
-    @State private var showingDetail = false
+    @State private var selectedResult: ResultSelection?
 
     var body: some View {
         VStack(spacing: 20) {
@@ -50,7 +49,7 @@ struct ContentView: View {
                             ForEach(ActivityLog.entries()) { entry in
                                 Button {
                                     if entry.event == "FOUND", let id = entry.requestID {
-                                        selectedID = id; showingDetail = true
+                                        selectedResult = ResultSelection(id: id)
                                     }
                                 } label: {
                                     HStack(alignment: .top) {
@@ -70,14 +69,21 @@ struct ContentView: View {
         }
         .padding()
         .onAppear {
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
-            delegate.onSelect = { id in selectedID = id; showingDetail = true }
-            if let id = delegate.selectedRequestID { selectedID = id; showingDetail = true }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
+                if let error { ActivityLog.append("ERROR", message: "Quyền thông báo: \(error.localizedDescription)") }
+                else if !granted { ActivityLog.append("NOTIFICATIONS_OFF", message: "Bật thông báo cho ScreenSampler trong Cài đặt iPhone") }
+            }
+            delegate.onSelect = { id in selectedResult = ResultSelection(id: id) }
+            if let id = delegate.selectedRequestID { selectedResult = ResultSelection(id: id) }
         }
-        .sheet(isPresented: $showingDetail) {
-            if let id = selectedID { ResultDetail(requestID: id) }
+        .sheet(item: $selectedResult) { selection in
+            ResultDetail(requestID: selection.id)
         }
     }
+}
+
+private struct ResultSelection: Identifiable {
+    let id: String
 }
 
 private struct ResultDetail: View {
@@ -93,9 +99,10 @@ private struct ResultDetail: View {
                     Image(uiImage: image).resizable().scaledToFit()
                 }.padding()
             } else {
-                Text("Kết quả đã bị xóa").padding()
+                Text("Không tìm thấy kết quả hoặc ảnh đã bị xóa").padding()
             }
         }
+        .background(Color(uiColor: .systemBackground))
         .onAppear { loaded = ResultStore.load(requestID) }
     }
 }
