@@ -19,7 +19,7 @@ struct ContentView: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
                 let groupAvailable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PrototypeConfig.appGroup) != nil
-                shared?.synchronize()
+                let _ = shared?.synchronize()
                 let active = shared?.bool(forKey: "broadcastActive") ?? false
                 let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
