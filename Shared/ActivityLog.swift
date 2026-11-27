@@ -16,13 +16,17 @@ enum ActivityLog {
         lock.lock()
         defer { lock.unlock() }
         guard let shared = UserDefaults(suiteName: PrototypeConfig.appGroup) else { return }
+        shared.synchronize()
         var entries = (shared.data(forKey: key).flatMap { try? JSONDecoder().decode([LogEntry].self, from: $0) }) ?? []
         entries.insert(LogEntry(id: UUID(), date: Date(), requestID: requestID, event: event, message: message), at: 0)
         shared.set(try? JSONEncoder().encode(Array(entries.prefix(PrototypeConfig.logMax))), forKey: key)
+        shared.synchronize()
     }
 
     static func entries() -> [LogEntry] {
-        guard let data = UserDefaults(suiteName: PrototypeConfig.appGroup)?.data(forKey: key) else { return [] }
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.synchronize()
+        guard let data = shared?.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([LogEntry].self, from: data)) ?? []
     }
 

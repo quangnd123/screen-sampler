@@ -6,8 +6,8 @@ enum PrototypeConfig {
     static let scaleHeight: Int? = 960
     static let videoFPS = 1
     static let bufferSeconds = 3.0
-    static let sendInterval = 15.0
-    static let clientDeadline = 14.0
+    static let sendInterval = 10.0
+    static let clientDeadline = 9.0
     static let jpegQuality: CGFloat = 0.8
     static let maxResults = 5
     static let logMax = 100

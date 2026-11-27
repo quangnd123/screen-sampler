@@ -15,6 +15,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var stopped = false
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PrototypeConfig.appGroup) != nil,
+              let shared = UserDefaults(suiteName: PrototypeConfig.appGroup) else {
+            finishBroadcastWithError(NSError(domain: "ScreenSampler", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "App Group chưa được cấu hình cho Broadcast Extension"]))
+            return
+        }
         let now = CACurrentMediaTime()
         frameLock.lock()
         frames.removeAll()
@@ -23,11 +29,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
         nextSend = now + PrototypeConfig.sendInterval
         paused = false
         stopped = false
-        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
-        shared?.set(false, forKey: "stopRequested")
-        shared?.set(true, forKey: "broadcastActive")
-        shared?.set(Date().addingTimeInterval(PrototypeConfig.sendInterval).timeIntervalSince1970, forKey: "nextAnalysisAt")
-        shared?.set("Đang lấy mẫu", forKey: "analysisStatus")
+        shared.set(false, forKey: "stopRequested")
+        shared.set(true, forKey: "broadcastActive")
+        shared.set(Date().addingTimeInterval(PrototypeConfig.sendInterval).timeIntervalSince1970, forKey: "nextAnalysisAt")
+        shared.set("Đang lấy mẫu", forKey: "analysisStatus")
+        shared.synchronize()
+        ActivityLog.append("STARTED", message: "Broadcast đã bắt đầu")
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
         timer.setEventHandler { [weak self] in self?.checkStopRequested() }

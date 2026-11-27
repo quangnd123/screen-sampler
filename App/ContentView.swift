@@ -12,15 +12,21 @@ struct ContentView: View {
             Text("Contextual Vocabulary").font(.title.bold())
             Text("Nhấn Start, xác nhận chia sẻ màn hình, rồi chuyển sang ứng dụng khác.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
-            BroadcastStartButton().frame(width: 220, height: 56)
+            VStack(spacing: 6) {
+                Text("Start").font(.headline)
+                BroadcastStartButton().frame(width: 220, height: 56)
+            }
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+                let groupAvailable = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: PrototypeConfig.appGroup) != nil
+                shared?.synchronize()
                 let active = shared?.bool(forKey: "broadcastActive") ?? false
                 let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
                 VStack {
-                    Text(active ? "Gửi request sau \(remaining) giây" : "Chưa bắt đầu broadcast").font(.headline)
-                    Text(shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu")
+                    Text(groupAvailable ? (active ? "Gửi request sau \(remaining) giây" : "Chưa bắt đầu broadcast") : "App Group chưa được cấu hình")
+                        .font(.headline)
+                    Text(groupAvailable ? (shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu") : "Kiểm tra App Group trong Signing & Capabilities của app và Broadcast Extension")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
