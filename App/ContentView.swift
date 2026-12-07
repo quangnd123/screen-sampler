@@ -31,8 +31,6 @@ struct ContentView: View {
             .font(.footnote)
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
-            Text("Nhấn Start để chia sẻ màn hình. Dừng bằng biểu tượng ghi màn hình màu đỏ hoặc Trung tâm điều khiển.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary)
             VStack(spacing: 6) {
                 Text("Start").font(.headline)
                 BroadcastStartButton().frame(width: 220, height: 56)
@@ -76,8 +74,6 @@ struct ContentView: View {
                 Text("Nhập số nguyên từ 10 đến 120 giây.")
                     .font(.footnote).foregroundStyle(.red)
             }
-            Text("Gửi video từ \(Int(PrototypeConfig.bufferSeconds)) giây gần nhất khi app ở background.")
-                .font(.footnote).foregroundStyle(.secondary)
             Button("Thử banner") {
                 let content = UNMutableNotificationContent()
                 content.title = "ScreenSampler"
