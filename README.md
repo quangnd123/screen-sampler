@@ -9,6 +9,12 @@ ReplayKit samples one original size JPEG per second and keeps the latest three s
 3. Run `uv sync` and `uv run uvicorn main:app --host 0.0.0.0 --port 8000` from `backend`.
 4. Generate the Xcode project with `xcodegen generate`, then build and sign the `ScreenSampler` scheme on macOS. Test broadcast, notifications, stopping via the iOS recording indicator, and result opening on a physical iPhone.
 
-If the app still says broadcast has not started after choosing ScreenSampler in the iOS broadcast sheet, check that both signed targets have the same App Group entitlement. The ID in `Shared/PrototypeConfig.swift` must match both `Config/*.entitlements` files and the App Group enabled for both targets in Signing & Capabilities. A `STARTED` log entry confirms the extension has launched; `SENT` appears after the first video has been prepared and uploaded (at least 10 seconds later).
+If the app still says broadcast has not started after choosing ScreenSampler in the iOS broadcast sheet, check that both signed targets have the same App Group entitlement. A `STARTED` log entry confirms the extension has launched; `SENT` appears after the first video has been prepared and uploaded.
+
+### App Group error with SideStore
+
+`BroadcastExtension không mở được App Group` means `containerURL(forSecurityApplicationGroupIdentifier:)` returned `nil` inside the extension. In the current SideStore signing setup, the **source** entitlements for both `ScreenSampler` and `BroadcastExtension` use `group.com.example.VocabReminder`. SideStore signs them with a suffix, and the **runtime** ID in `Shared/PrototypeConfig.swift` is `group.com.example.VocabReminder.5LR6Q5SV66`. Do not copy the suffixed runtime ID into the source entitlements: doing so preceded the error reported after commit `626bfbf`. The source entitlements have been restored to their earlier values; the signed build still needs a device check.
+
+After signing, inspect the entitlements of both the app and `BroadcastExtension.appex` and confirm their App Group IDs are identical to each other and to the runtime ID. If the SideStore signing suffix changes, update `PrototypeConfig.appGroup` to the actual signed ID and reinstall the app. For ordinary Xcode signing without SideStore rewriting, use the same registered App Group ID in the runtime config, both entitlements, and both provisioning profiles. Test on a physical iPhone; this repository cannot verify the signed entitlements by itself.
 
 Debug clips and responses are kept in `backend/recordings/` until manually deleted. The HTTP endpoint and example bundle IDs are for local testing.

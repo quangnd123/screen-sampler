@@ -10,6 +10,7 @@ struct ContentView: View {
     private var sendInterval = PrototypeConfig.sendInterval
     @State private var intervalInput = ""
     @State private var intervalError = false
+    @FocusState private var intervalFocused: Bool
 
     var body: some View {
         VStack(spacing: 20) {
@@ -57,6 +58,7 @@ struct ContentView: View {
                 TextField("Giây", text: $intervalInput)
                     .keyboardType(.numberPad)
                     .textFieldStyle(.roundedBorder)
+                    .focused($intervalFocused)
                     .frame(width: 72)
                 Text("giây")
                 Button("Lưu") {
@@ -64,6 +66,7 @@ struct ContentView: View {
                         sendInterval = Double(value)
                         intervalInput = String(value)
                         intervalError = false
+                        intervalFocused = false
                     } else {
                         intervalError = true
                     }
@@ -117,6 +120,10 @@ struct ContentView: View {
             }
         }
         .padding()
+        .background {
+            Color(uiColor: .systemBackground)
+                .onTapGesture { intervalFocused = false }
+        }
         .onAppear {
             sendInterval = PrototypeConfig.currentSendInterval()
             intervalInput = String(Int(sendInterval))
