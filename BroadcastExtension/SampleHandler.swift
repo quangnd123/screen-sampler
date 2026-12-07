@@ -13,6 +13,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var nextSend = 0.0
     private var paused = false
     private var stopped = false
+    private var waitingForBackground = true
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         ActivityLog.append("EXTENSION_ENTERED", message: "ReplayKit đã gọi BroadcastExtension")
@@ -23,19 +24,20 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 userInfo: [NSLocalizedDescriptionKey: "App Group chưa được cấu hình cho Broadcast Extension"]))
             return
         }
-        let now = CACurrentMediaTime()
         frameLock.lock()
         frames.removeAll()
         frameLock.unlock()
         lastSample = -Double.infinity
-        nextSend = now + PrototypeConfig.sendInterval
+        nextSend = 0
         paused = false
         stopped = false
+        waitingForBackground = true
         shared.set(false, forKey: "stopRequested")
         shared.set(true, forKey: "broadcastActive")
-        shared.set(Date().addingTimeInterval(PrototypeConfig.sendInterval).timeIntervalSince1970, forKey: "nextAnalysisAt")
-        shared.set("Đang lấy mẫu", forKey: "analysisStatus")
+        shared.removeObject(forKey: "nextAnalysisAt")
+        shared.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
         shared.synchronize()
+        AnalysisActivityStore.publish("paused")
         ActivityLog.append("STARTED", message: "Broadcast đã bắt đầu")
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
@@ -52,9 +54,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
     override func broadcastResumed() {
         paused = false
-        scheduleLock.lock()
-        nextSend = CACurrentMediaTime() + PrototypeConfig.sendInterval
-        scheduleLock.unlock()
+        if analyzer.isBusy {
+            scheduleLock.lock()
+            nextSend = .infinity
+            scheduleLock.unlock()
+            UserDefaults(suiteName: PrototypeConfig.appGroup)?.removeObject(forKey: "nextAnalysisAt")
+        } else {
+            scheduleNext()
+        }
         frameLock.lock()
         frames.removeAll()
         frameLock.unlock()
@@ -73,6 +80,34 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
         let now = CACurrentMediaTime()
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.synchronize()
+        if shared?.bool(forKey: "appOpen") == true {
+            if !waitingForBackground {
+                waitingForBackground = true
+                frameLock.lock()
+                frames.removeAll()
+                frameLock.unlock()
+                lastSample = -Double.infinity
+                shared?.removeObject(forKey: "nextAnalysisAt")
+                shared?.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
+                AnalysisActivityStore.publish("paused")
+            }
+            return
+        }
+        if waitingForBackground {
+            waitingForBackground = false
+            if analyzer.isBusy {
+                scheduleLock.lock()
+                nextSend = .infinity
+                scheduleLock.unlock()
+                shared?.removeObject(forKey: "nextAnalysisAt")
+                shared?.set("Đang phân tích", forKey: "analysisStatus")
+                AnalysisActivityStore.publish("analyzing")
+            } else {
+                scheduleNext()
+            }
+        }
         if now - lastSample >= 1.0 / Double(PrototypeConfig.videoFPS) {
             lastSample = now
             if let jpeg = encoder.encodeJPEG(from: sampleBuffer) {
@@ -86,34 +121,46 @@ final class SampleHandler: RPBroadcastSampleHandler {
         }
         scheduleLock.lock()
         guard now >= nextSend else { scheduleLock.unlock(); return }
-        nextSend += PrototypeConfig.sendInterval
-        if nextSend <= now { nextSend = now + PrototypeConfig.sendInterval }
-        let next = nextSend
+        nextSend = .infinity
         scheduleLock.unlock()
         stopLock.lock()
         if !stopped {
-            UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(Date().addingTimeInterval(next - now).timeIntervalSince1970, forKey: "nextAnalysisAt")
+            shared?.removeObject(forKey: "nextAnalysisAt")
         }
         let shouldSkip = stopped
         stopLock.unlock()
         guard !shouldSkip else { return }
-        guard !analyzer.isBusy else { ActivityLog.append("SKIPPED", message: "Request trước chưa xong"); return }
+        guard !analyzer.isBusy else { return }
         frameLock.lock()
         let snapshot = frames.map(\.image)
         frameLock.unlock()
-        guard !snapshot.isEmpty else { ActivityLog.append("SKIPPED", message: "Bộ đệm trống"); return }
-        analyzer.prepare(snapshot: snapshot) { [weak self] uploadAt in
-            guard let self else { return }
-            self.stopLock.lock()
-            if let uploadAt, !self.stopped {
-                self.scheduleLock.lock()
-                self.nextSend = uploadAt + PrototypeConfig.sendInterval
-                let next = self.nextSend
-                self.scheduleLock.unlock()
-                UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(Date().addingTimeInterval(next - CACurrentMediaTime()).timeIntervalSince1970, forKey: "nextAnalysisAt")
-            }
-            self.stopLock.unlock()
+        guard !snapshot.isEmpty else {
+            ActivityLog.append("SKIPPED", message: "Bộ đệm trống")
+            scheduleNext()
+            return
         }
+        shared?.set("Đang gửi", forKey: "analysisStatus")
+        AnalysisActivityStore.publish("sending")
+        analyzer.prepare(snapshot: snapshot) { [weak self] in
+            self?.scheduleNext()
+        }
+    }
+
+    private func scheduleNext() {
+        stopLock.lock()
+        let isStopped = stopped
+        stopLock.unlock()
+        guard !isStopped, !paused else { return }
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.synchronize()
+        guard shared?.bool(forKey: "appOpen") != true else { return }
+        let interval = PrototypeConfig.currentSendInterval()
+        scheduleLock.lock()
+        nextSend = CACurrentMediaTime() + interval
+        scheduleLock.unlock()
+        shared?.set(Date().addingTimeInterval(interval).timeIntervalSince1970, forKey: "nextAnalysisAt")
+        shared?.set("Đang lấy mẫu", forKey: "analysisStatus")
+        AnalysisActivityStore.publish("waiting", nextAt: Date().addingTimeInterval(interval))
     }
     private func checkStopRequested() {
         if UserDefaults(suiteName: PrototypeConfig.appGroup)?.bool(forKey: "stopRequested") == true {
@@ -136,6 +183,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         shared?.set(false, forKey: "broadcastActive")
         shared?.removeObject(forKey: "nextAnalysisAt")
         shared?.set("Đã dừng", forKey: "analysisStatus")
+        AnalysisActivityStore.endAll()
         if requestedByUser {
             DispatchQueue.main.async { [weak self] in
                 self?.finishBroadcastWithError(NSError(domain: "ScreenSampler", code: 0,

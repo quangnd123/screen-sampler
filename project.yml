@@ -16,6 +16,7 @@ schemes:
       targets:
         ScreenSampler: all
         BroadcastExtension: all
+        ActivityWidget: all
     run:
       config: Debug
 
@@ -39,6 +40,8 @@ targets:
     dependencies:
       - target: BroadcastExtension
         embed: true
+      - target: ActivityWidget
+        embed: true
 
   BroadcastExtension:
     type: app-extension
@@ -53,6 +56,22 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Config/BroadcastExtension.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: com.example.ScreenSampler.BroadcastExtension
         PRODUCT_NAME: BroadcastExtension
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        GENERATE_INFOPLIST_FILE: NO
+
+  ActivityWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ActivityWidget
+      - path: Shared/AnalysisActivity.swift
+    settings:
+      base:
+        INFOPLIST_FILE: Config/ActivityWidget-Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.ScreenSampler.ActivityWidget
+        PRODUCT_NAME: ActivityWidget
         TARGETED_DEVICE_FAMILY: "1"
         APPLICATION_EXTENSION_API_ONLY: YES
         GENERATE_INFOPLIST_FILE: NO

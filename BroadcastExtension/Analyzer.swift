@@ -22,6 +22,7 @@ final class Analyzer {
     private var task: URLSessionDataTask?
     private var timer: DispatchSourceTimer?
     private var uploadStarted = 0.0
+    private var completed: (() -> Void)?
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = PrototypeConfig.clientDeadline
@@ -40,10 +41,11 @@ final class Analyzer {
         lock.unlock()
     }
 
-    func prepare(snapshot frames: [Data], uploaded: @escaping (Double?) -> Void) {
+    func prepare(snapshot frames: [Data], completed: @escaping () -> Void) {
         lock.lock()
-        guard !busy, !stopped else { lock.unlock(); uploaded(nil); return }
+        guard !busy, !stopped else { lock.unlock(); return }
         busy = true
+        self.completed = completed
         let id = UUID().uuidString
         activeID = id
         snapshot = frames
@@ -54,20 +56,24 @@ final class Analyzer {
             guard self.activeID == id, !self.stopped else {
                 self.lock.unlock()
                 if let url { try? FileManager.default.removeItem(at: url) }
-                uploaded(nil)
                 return
             }
             guard let url else {
                 self.finishLocked(id: id, event: "SKIPPED", message: "Không dựng được MP4")
                 self.lock.unlock()
-                uploaded(nil)
                 return
             }
             self.videoURL = url
+            let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+            shared?.synchronize()
+            guard shared?.bool(forKey: "appOpen") != true else {
+                self.finishLocked(id: id, event: "SKIPPED", message: "App đang mở")
+                self.lock.unlock()
+                return
+            }
             guard let video = try? Data(contentsOf: url) else {
                 self.finishLocked(id: id, event: "SKIPPED", message: "Không đọc được MP4")
                 self.lock.unlock()
-                uploaded(nil)
                 return
             }
             let boundary = "Boundary-\(id)"
@@ -81,6 +87,12 @@ final class Analyzer {
             request.httpMethod = "POST"
             request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
+            shared?.synchronize()
+            guard shared?.bool(forKey: "appOpen") != true else {
+                self.finishLocked(id: id, event: "SKIPPED", message: "App đang mở")
+                self.lock.unlock()
+                return
+            }
             let newTask = self.session.dataTask(with: request) { [weak self] data, response, error in
                 self?.handle(id: id, data: data, response: response, error: error)
             }
@@ -92,11 +104,10 @@ final class Analyzer {
             self.timer = deadline
             deadline.resume()
             ActivityLog.append("SENT", requestID: id, message: "Đã gửi MP4")
-            self.setStatus("Đã gửi request")
+            self.setStatus("Đang phân tích")
+            AnalysisActivityStore.publish("analyzing")
             newTask.resume()
-            let started = self.uploadStarted
             self.lock.unlock()
-            uploaded(started)
         }
     }
 
@@ -183,8 +194,30 @@ final class Analyzer {
         snapshot.removeAll()
         activeID = nil
         busy = false
+        let completion = completed
+        completed = nil
         ActivityLog.append(event, requestID: id, message: message)
         setStatus("\(event): \(message)")
+        if ["NONE", "ERROR", "LLM_TIMEOUT", "NETWORK_ERROR", "CLIENT_TIMEOUT"].contains(event) {
+            notifyOutcome(event: event)
+        }
+        if let completion { DispatchQueue.main.async(execute: completion) }
+    }
+
+    private func notifyOutcome(event: String) {
+        let content = UNMutableNotificationContent()
+        content.title = event == "NONE" ? "Chưa tìm ra từ" : "Không thể phân tích"
+        switch event {
+        case "NONE": content.body = "Sẽ thử lại ở lượt tiếp theo."
+        case "CLIENT_TIMEOUT", "LLM_TIMEOUT": content.body = "Quá thời gian chờ. Sẽ thử lại ở lượt tiếp theo."
+        case "NETWORK_ERROR": content.body = "Không kết nối được máy chủ."
+        default: content.body = "Có lỗi xảy ra. Xem nhật ký trong app."
+        }
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+                if let error { ActivityLog.append("ERROR", message: "Thông báo: \(error.localizedDescription)") }
+        }
     }
 
     private func setStatus(_ status: String) {

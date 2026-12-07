@@ -33,7 +33,29 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 @main
 struct ScreenSamplerApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var scenePhase
     var body: some Scene {
-        WindowGroup { ContentView(delegate: delegate) }
+        WindowGroup {
+            ContentView(delegate: delegate)
+                .onAppear { setAppOpen(scenePhase != .background) }
+                .onChange(of: scenePhase) { _, phase in setAppOpen(phase != .background) }
+                .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+                    let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+                    shared?.synchronize()
+                    if shared?.bool(forKey: "broadcastActive") == true {
+                        AnalysisActivityStore.startIfNeeded()
+                    } else {
+                        AnalysisActivityStore.endAll()
+                    }
+                }
+        }
+    }
+
+    private func setAppOpen(_ open: Bool) {
+        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(open, forKey: "appOpen")
+        if open {
+            AnalysisActivityStore.publish("paused")
+            AnalysisActivityStore.startIfNeeded()
+        }
     }
 }

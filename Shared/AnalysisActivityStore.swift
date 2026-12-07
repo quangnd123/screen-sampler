@@ -1,0 +1,44 @@
+import ActivityKit
+import Foundation
+
+enum AnalysisActivityStore {
+    static func publish(_ phase: String, nextAt: Date? = nil) {
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.set(phase, forKey: "activityPhase")
+        if let nextAt { shared?.set(nextAt.timeIntervalSince1970, forKey: "nextAnalysisAt") }
+        else { shared?.removeObject(forKey: "nextAnalysisAt") }
+        shared?.synchronize()
+        let state = AnalysisActivity.ContentState(phase: phase, nextAt: nextAt)
+        Task {
+            for activity in Activity<AnalysisActivity>.activities {
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
+        }
+    }
+
+    static func startIfNeeded() {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled,
+              Activity<AnalysisActivity>.activities.isEmpty else { return }
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.synchronize()
+        guard shared?.bool(forKey: "broadcastActive") == true else { return }
+        let phase = shared?.string(forKey: "activityPhase") ?? "paused"
+        let timestamp = shared?.double(forKey: "nextAnalysisAt") ?? 0
+        let state = AnalysisActivity.ContentState(phase: phase,
+            nextAt: timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil)
+        do {
+            _ = try Activity.request(attributes: AnalysisActivity(),
+                                     content: ActivityContent(state: state, staleDate: nil), pushType: nil)
+        } catch {
+            ActivityLog.append("ERROR", message: "Live Activity: \(error.localizedDescription)")
+        }
+    }
+
+    static func endAll() {
+        Task {
+            for activity in Activity<AnalysisActivity>.activities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+}

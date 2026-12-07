@@ -6,6 +6,10 @@ struct ContentView: View {
     @State private var selectedResult: ResultSelection?
     @State private var showNotificationSettings = false
     @State private var captureStartedAt: Date?
+    @AppStorage("sendInterval", store: UserDefaults(suiteName: PrototypeConfig.appGroup))
+    private var sendInterval = PrototypeConfig.sendInterval
+    @State private var intervalInput = ""
+    @State private var intervalError = false
 
     var body: some View {
         VStack(spacing: 20) {
@@ -42,13 +46,34 @@ struct ContentView: View {
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
                 let connectionTimedOut = screenCaptured && !active && context.date.timeIntervalSince(captureStartedAt ?? context.date) >= 10
                 VStack {
-                    Text(groupAvailable ? (active ? "Gửi request sau \(remaining) giây" : (connectionTimedOut ? "Không kết nối được broadcast" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast"))) : "App Group chưa được cấu hình")
+                    Text(groupAvailable ? (active ? (next > 0 ? "Gửi request sau \(remaining) giây" : "Tạm dừng khi app đang mở") : (connectionTimedOut ? "Không kết nối được broadcast" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast"))) : "App Group chưa được cấu hình")
                         .font(.headline)
                     Text(groupAvailable ? (connectionTimedOut ? "Dừng chia sẻ rồi bấm Start lại." : (shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu")) : "Kiểm tra App Group trong Signing & Capabilities của app và Broadcast Extension")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Text("Gửi video từ \(Int(PrototypeConfig.bufferSeconds)) giây gần nhất mỗi \(Int(PrototypeConfig.sendInterval)) giây.")
+            HStack {
+                Text("Gửi mỗi")
+                TextField("Giây", text: $intervalInput)
+                    .keyboardType(.numberPad)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 72)
+                Text("giây")
+                Button("Lưu") {
+                    if let value = Int(intervalInput), (10...120).contains(value) {
+                        sendInterval = Double(value)
+                        intervalInput = String(value)
+                        intervalError = false
+                    } else {
+                        intervalError = true
+                    }
+                }
+            }
+            if intervalError {
+                Text("Nhập số nguyên từ 10 đến 120 giây.")
+                    .font(.footnote).foregroundStyle(.red)
+            }
+            Text("Gửi video từ \(Int(PrototypeConfig.bufferSeconds)) giây gần nhất khi app ở background.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Thử banner") {
                 let content = UNMutableNotificationContent()
@@ -93,6 +118,8 @@ struct ContentView: View {
         }
         .padding()
         .onAppear {
+            sendInterval = PrototypeConfig.currentSendInterval()
+            intervalInput = String(Int(sendInterval))
             captureStartedAt = UIScreen.main.isCaptured ? .now : nil
             let center = UNUserNotificationCenter.current()
             center.getNotificationSettings { settings in
