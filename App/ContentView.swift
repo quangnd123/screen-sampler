@@ -5,15 +5,18 @@ struct ContentView: View {
     let delegate: AppDelegate
     @State private var selectedResult: ResultSelection?
     @State private var showNotificationSettings = false
+    @State private var captureStartedAt: Date?
 
     var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "text.book.closed").font(.system(size: 48))
             Text("Contextual Vocabulary").font(.title.bold())
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Trước khi dùng, bật 2 cài đặt thông báo:").bold()
-                Text("1. Settings → Notifications → Screen Sharing → Allow Notifications.")
-                Text("2. ScreenSampler → Allow Notifications, Banners và Immediate Delivery.")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Trước khi dùng, bật 2 mục:").bold()
+                Text("1. Settings → Notifications → Screen Sharing → Allow Notifications")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("2. Notifications → ScreenSampler → Allow Notifications, Banners, Immediate Delivery")
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Mở thông báo ScreenSampler") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                         UIApplication.shared.open(url)
@@ -22,6 +25,7 @@ struct ContentView: View {
             }
             .font(.footnote)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
             Text("Nhấn Start để chia sẻ màn hình. Dừng bằng biểu tượng ghi màn hình màu đỏ hoặc Trung tâm điều khiển.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             VStack(spacing: 6) {
@@ -36,10 +40,11 @@ struct ContentView: View {
                 let screenCaptured = UIScreen.main.isCaptured
                 let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
+                let connectionTimedOut = screenCaptured && !active && context.date.timeIntervalSince(captureStartedAt ?? context.date) >= 10
                 VStack {
-                    Text(groupAvailable ? (active ? "Gửi request sau \(remaining) giây" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast")) : "App Group chưa được cấu hình")
+                    Text(groupAvailable ? (active ? "Gửi request sau \(remaining) giây" : (connectionTimedOut ? "Không kết nối được broadcast" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast"))) : "App Group chưa được cấu hình")
                         .font(.headline)
-                    Text(groupAvailable ? (shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu") : "Kiểm tra App Group trong Signing & Capabilities của app và Broadcast Extension")
+                    Text(groupAvailable ? (connectionTimedOut ? "Dừng chia sẻ rồi bấm Start lại." : (shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu")) : "Kiểm tra App Group trong Signing & Capabilities của app và Broadcast Extension")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -88,6 +93,7 @@ struct ContentView: View {
         }
         .padding()
         .onAppear {
+            captureStartedAt = UIScreen.main.isCaptured ? .now : nil
             let center = UNUserNotificationCenter.current()
             center.getNotificationSettings { settings in
                 if settings.authorizationStatus == .notDetermined {
@@ -101,6 +107,9 @@ struct ContentView: View {
             }
             delegate.onSelect = { id in selectedResult = ResultSelection(id: id) }
             if let id = delegate.selectedRequestID { selectedResult = ResultSelection(id: id) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+            captureStartedAt = UIScreen.main.isCaptured ? .now : nil
         }
         .sheet(item: $selectedResult) { selection in
             ResultDetail(requestID: selection.id)
