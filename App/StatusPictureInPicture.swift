@@ -150,7 +150,7 @@ final class StatusPictureInPicture: NSObject, ObservableObject, AVPictureInPictu
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
-                                    skipByInterval skipInterval: CMTime, completionHandler: @escaping () -> Void) { completionHandler() }
+                                    skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) { completionHandler() }
 }
 
 struct StatusPictureInPictureSource: UIViewRepresentable {
