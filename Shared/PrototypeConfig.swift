@@ -12,7 +12,7 @@ enum PrototypeConfig {
         let value = UserDefaults(suiteName: appGroup)?.double(forKey: "sendInterval") ?? 0
         return (10...120).contains(value) ? value : sendInterval
     }
-    static let clientDeadline = 9.0
+    static let clientDeadline = 15.0
     static let jpegQuality: CGFloat = 0.8
     static let maxResults = logMax
     static let logMax = 100
