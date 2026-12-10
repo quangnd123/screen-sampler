@@ -98,6 +98,7 @@ final class Analyzer {
             }
             self.task = newTask
             self.uploadStarted = CACurrentMediaTime()
+            shared?.set(Date().timeIntervalSince1970, forKey: "analysisStartedAt")
             let deadline = DispatchSource.makeTimerSource(queue: .global())
             deadline.schedule(deadline: .now() + PrototypeConfig.clientDeadline)
             deadline.setEventHandler { [weak self] in self?.timeout(id: id) }
@@ -105,7 +106,9 @@ final class Analyzer {
             deadline.resume()
             ActivityLog.append("SENT", requestID: id, message: "Đã gửi MP4")
             self.setStatus("Đang phân tích")
-            AnalysisActivityStore.publish("analyzing")
+            if shared?.bool(forKey: "appOpen") != true {
+                AnalysisActivityStore.publish("analyzing", startedAt: Date())
+            }
             newTask.resume()
             self.lock.unlock()
         }
@@ -194,6 +197,7 @@ final class Analyzer {
         snapshot.removeAll()
         activeID = nil
         busy = false
+        UserDefaults(suiteName: PrototypeConfig.appGroup)?.removeObject(forKey: "analysisStartedAt")
         let completion = completed
         completed = nil
         ActivityLog.append(event, requestID: id, message: message)

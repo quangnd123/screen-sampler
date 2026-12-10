@@ -102,8 +102,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 nextSend = .infinity
                 scheduleLock.unlock()
                 shared?.removeObject(forKey: "nextAnalysisAt")
-                shared?.set("Đang phân tích", forKey: "analysisStatus")
-                AnalysisActivityStore.publish("analyzing")
+                let started = shared?.double(forKey: "analysisStartedAt") ?? 0
+                shared?.set(started > 0 ? "Đang phân tích" : "Đang gửi", forKey: "analysisStatus")
+                AnalysisActivityStore.publish(started > 0 ? "analyzing" : "sending",
+                    startedAt: started > 0 ? Date(timeIntervalSince1970: started) : Date())
             } else {
                 scheduleNext()
             }
@@ -140,7 +142,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
         shared?.set("Đang gửi", forKey: "analysisStatus")
-        AnalysisActivityStore.publish("sending")
+        AnalysisActivityStore.publish("sending", startedAt: Date())
         analyzer.prepare(snapshot: snapshot) { [weak self] in
             self?.scheduleNext()
         }

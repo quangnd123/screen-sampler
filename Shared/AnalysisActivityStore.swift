@@ -2,13 +2,15 @@ import ActivityKit
 import Foundation
 
 enum AnalysisActivityStore {
-    static func publish(_ phase: String, nextAt: Date? = nil) {
+    static func publish(_ phase: String, nextAt: Date? = nil, startedAt: Date? = nil) {
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.set(phase, forKey: "activityPhase")
         if let nextAt { shared?.set(nextAt.timeIntervalSince1970, forKey: "nextAnalysisAt") }
         else { shared?.removeObject(forKey: "nextAnalysisAt") }
+        if let startedAt { shared?.set(startedAt.timeIntervalSince1970, forKey: "activityStartedAt") }
+        else { shared?.removeObject(forKey: "activityStartedAt") }
         shared?.synchronize()
-        let state = AnalysisActivity.ContentState(phase: phase, nextAt: nextAt)
+        let state = AnalysisActivity.ContentState(phase: phase, nextAt: nextAt, startedAt: startedAt)
         Task {
             for activity in Activity<AnalysisActivity>.activities {
                 await activity.update(ActivityContent(state: state, staleDate: nil))
@@ -24,8 +26,10 @@ enum AnalysisActivityStore {
         guard shared?.bool(forKey: "broadcastActive") == true else { return }
         let phase = shared?.string(forKey: "activityPhase") ?? "paused"
         let timestamp = shared?.double(forKey: "nextAnalysisAt") ?? 0
+        let started = shared?.double(forKey: "activityStartedAt") ?? 0
         let state = AnalysisActivity.ContentState(phase: phase,
-            nextAt: timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil)
+            nextAt: timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil,
+            startedAt: started > 0 ? Date(timeIntervalSince1970: started) : nil)
         do {
             _ = try Activity.request(attributes: AnalysisActivity(),
                                      content: ActivityContent(state: state, staleDate: nil), pushType: nil)

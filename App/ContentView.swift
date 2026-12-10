@@ -6,7 +6,6 @@ struct ContentView: View {
     @State private var selectedResult: ResultSelection?
     @State private var showNotificationSettings = false
     @State private var captureStartedAt: Date?
-    @StateObject private var pictureInPicture = StatusPictureInPicture()
     @AppStorage("sendInterval", store: UserDefaults(suiteName: PrototypeConfig.appGroup))
     private var sendInterval = PrototypeConfig.sendInterval
     @State private var intervalInput = ""
@@ -35,16 +34,6 @@ struct ContentView: View {
             VStack(spacing: 6) {
                 Text("Start").font(.headline)
                 BroadcastStartButton().frame(width: 220, height: 56)
-            }
-            HStack {
-                StatusPictureInPictureSource(pictureInPicture: pictureInPicture)
-                    .frame(width: 64, height: 36)
-                    .accessibilityHidden(true)
-                Button(pictureInPicture.isActive ? "Tắt ô trạng thái" : "Bật ô trạng thái") {
-                    if pictureInPicture.isActive { pictureInPicture.stop() }
-                    else { pictureInPicture.start() }
-                }
-                .buttonStyle(.bordered)
             }
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)

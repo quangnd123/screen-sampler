@@ -15,7 +15,7 @@ struct AnalysisWidget: Widget {
                     .foregroundStyle(color(for: context.state.phase))
                 Text(label(for: context.state.phase))
                 Spacer(minLength: 8)
-                countdown(context.state)
+                clock(context.state)
             }
             .font(.headline)
             .padding()
@@ -29,13 +29,13 @@ struct AnalysisWidget: Widget {
                         .font(.headline)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    countdown(context.state)
+                    clock(context.state)
                 }
             } compactLeading: {
                 Image(systemName: symbol(for: context.state.phase))
                     .foregroundStyle(color(for: context.state.phase))
             } compactTrailing: {
-                countdown(context.state)
+                clock(context.state)
                     .font(.caption.monospacedDigit())
             } minimal: {
                 Image(systemName: symbol(for: context.state.phase))
@@ -44,13 +44,16 @@ struct AnalysisWidget: Widget {
         }
     }
 
-    private func countdown(_ state: AnalysisActivity.ContentState) -> some View {
+    private func clock(_ state: AnalysisActivity.ContentState) -> some View {
         Group {
             if state.phase == "waiting", let nextAt = state.nextAt {
                 Text(timerInterval: Date()...max(Date(), nextAt), countsDown: true)
                     .monospacedDigit()
+            } else if (state.phase == "sending" || state.phase == "analyzing"), let startedAt = state.startedAt {
+                Text(timerInterval: startedAt...startedAt.addingTimeInterval(3600), countsDown: false, showsHours: false)
+                    .monospacedDigit()
             } else {
-                Text(state.phase == "paused" ? "Tạm" : state.phase == "sending" ? "Gửi" : "•••")
+                Text("—")
             }
         }
     }
@@ -68,7 +71,7 @@ struct AnalysisWidget: Widget {
         switch phase {
         case "waiting": "circle.fill"
         case "sending": "arrow.up"
-        case "analyzing": "ellipsis"
+        case "analyzing": "magnifyingglass"
         default: "pause.fill"
         }
     }
