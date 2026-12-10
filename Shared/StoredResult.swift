@@ -7,6 +7,15 @@ struct StoredResult: Codable, Identifiable {
     let senseIndex: Int
     let meaning: String
     let createdAt: Date
+    let senseGroupID: String?
+    var learnedAt: Date?
+    let lemma: String?
+    let semanticCore: String?
+    let semanticCoreVI: String?
+    let example: String?
+    let level: Int?
+    let pagerankRank: Int?
+    let rankTotal: Int?
     var id: String { requestID }
 }
 
@@ -46,6 +55,18 @@ enum ResultStore {
             return true
         } catch {
             NSLog("ScreenSampler result save failed: %@", error.localizedDescription)
+            return false
+        }
+    }
+
+    static func markLearned(_ result: StoredResult) -> Bool {
+        guard let folder else { return false }
+        var updated = result
+        updated.learnedAt = Date()
+        do {
+            try JSONEncoder().encode(updated).write(to: folder.appendingPathComponent(result.id + ".json"), options: .atomic)
+            return true
+        } catch {
             return false
         }
     }

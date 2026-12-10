@@ -9,6 +9,14 @@ private struct AnalyzeResponse: Decodable {
     let dictionary_meaning: String?
     let timestamp: Double?
     let sense_idx: Int?
+    let sense_group_id: String?
+    let lemma: String?
+    let semantic_core: String?
+    let semantic_core_vi: String?
+    let example: String?
+    let level: Int?
+    let pagerank_rank: Int?
+    let rank_total: Int?
     let message: String?
 }
 
@@ -153,7 +161,11 @@ final class Analyzer {
             let position = timestamp * Double(PrototypeConfig.videoFPS)
             let index = position >= Double(snapshot.count - 1) ? snapshot.count - 1 : max(0, Int(position.rounded()))
             let stored = StoredResult(requestID: id, word: word, senseIndex: result.sense_idx ?? 0,
-                                      meaning: meaning, createdAt: Date())
+                                      meaning: meaning, createdAt: Date(), senseGroupID: result.sense_group_id,
+                                      learnedAt: nil, lemma: result.lemma,
+                                      semanticCore: result.semantic_core, semanticCoreVI: result.semantic_core_vi,
+                                      example: result.example, level: result.level,
+                                      pagerankRank: result.pagerank_rank, rankTotal: result.rank_total)
             guard ResultStore.save(stored, image: snapshot[index]) else {
                 finishLocked(id: id, event: "ERROR", message: "Không lưu được kết quả")
                 return

@@ -162,14 +162,55 @@ private struct ResultSelection: Identifiable {
 private struct ResultDetail: View {
     let requestID: String
     @State private var loaded: (StoredResult, Data)?
+    @State private var markingLearned = false
+    @State private var learningError: String?
 
     var body: some View {
         ScrollView {
             if let loaded, let image = UIImage(data: loaded.1) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(loaded.0.word).font(.largeTitle.bold())
-                    Text(loaded.0.meaning).font(.title3)
+                    Text(loaded.0.semanticCoreVI ?? loaded.0.meaning).font(.title2.bold())
+                    if let lemma = loaded.0.lemma, lemma.caseInsensitiveCompare(loaded.0.word) != .orderedSame {
+                        Text("Từ gốc: \(lemma)").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if let english = loaded.0.semanticCore {
+                        Text(english).font(.body).foregroundStyle(.secondary)
+                    }
+                    if let example = loaded.0.example {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Ví dụ").font(.caption).foregroundStyle(.secondary)
+                            Text(example)
+                        }
+                    }
                     Image(uiImage: image).resizable().scaledToFit()
+                    if loaded.0.level != nil || loaded.0.pagerankRank != nil {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let level = loaded.0.level {
+                                Text("Level: \(level)")
+                            }
+                            if let rank = loaded.0.pagerankRank, let total = loaded.0.rankTotal {
+                                Text("Thứ hạng PageRank: \(rank) / \(total) nhóm nghĩa")
+                            }
+                        }
+                        .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if loaded.0.learnedAt != nil {
+                        Label("Đã học", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else if let groupID = loaded.0.senseGroupID {
+                        Button {
+                            markLearned(loaded.0, groupID: groupID)
+                        } label: {
+                            if markingLearned { ProgressView() }
+                            else { Text("Đánh dấu đã học") }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(markingLearned)
+                        if let learningError {
+                            Text(learningError).font(.footnote).foregroundStyle(.red)
+                        }
+                    }
                 }.padding()
             } else {
                 Text("Không tìm thấy kết quả hoặc ảnh đã bị xóa").padding()
@@ -177,5 +218,31 @@ private struct ResultDetail: View {
         }
         .background(Color(uiColor: .systemBackground))
         .onAppear { loaded = ResultStore.load(requestID) }
+    }
+
+    private func markLearned(_ result: StoredResult, groupID: String) {
+        markingLearned = true
+        learningError = nil
+        var request = URLRequest(url: PrototypeConfig.backendURL.deletingLastPathComponent()
+            .appendingPathComponent("progress").appendingPathComponent(groupID))
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{\"learned\":true}".utf8)
+        URLSession.shared.dataTask(with: request) { _, response, error in
+            DispatchQueue.main.async {
+                markingLearned = false
+                if let error {
+                    learningError = "Không kết nối được máy chủ: \(error.localizedDescription)"
+                } else if (response as? HTTPURLResponse)?.statusCode == 409 {
+                    learningError = "Chế độ dữ liệu mẫu không lưu trạng thái đã học."
+                } else if (response as? HTTPURLResponse)?.statusCode != 200 {
+                    learningError = "Chưa thể đánh dấu đã học. Hãy thử lại."
+                } else if ResultStore.markLearned(result) {
+                    loaded = ResultStore.load(requestID)
+                } else {
+                    learningError = "Đã lưu trên máy chủ nhưng không lưu được trên iPhone."
+                }
+            }
+        }.resume()
     }
 }
