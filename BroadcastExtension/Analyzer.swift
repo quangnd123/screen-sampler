@@ -184,7 +184,7 @@ final class Analyzer {
                 if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled || settings.alertStyle == .none {
                     ActivityLog.append("NOTIFICATIONS_OFF", requestID: id, message: "Bật Banner cho ScreenSampler trong Cài đặt iPhone")
                 } else if settings.scheduledDeliverySetting == .enabled {
-                    ActivityLog.append("NOTIFICATIONS_DELAYED", requestID: id, message: "Chọn Gửi ngay thay vì Tóm tắt theo lịch trong Cài đặt iPhone")
+                    ActivityLog.append("NOTIFICATIONS_DELAYED", requestID: id, message: "ScreenSampler đang nằm trong Tóm tắt theo lịch; chuyển sang Gửi ngay trong Cài đặt iPhone")
                 }
             }
             notificationCenter.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in

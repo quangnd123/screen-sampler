@@ -90,8 +90,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 frameLock.unlock()
                 lastSample = -Double.infinity
                 shared?.removeObject(forKey: "nextAnalysisAt")
-                shared?.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
-                AnalysisActivityStore.publish("paused")
+                if analyzer.isBusy {
+                    let started = shared?.double(forKey: "analysisStartedAt") ?? 0
+                    shared?.set(started > 0 ? "Đang phân tích" : "Đang gửi", forKey: "analysisStatus")
+                    AnalysisActivityStore.publish(started > 0 ? "analyzing" : "sending",
+                        startedAt: started > 0 ? Date(timeIntervalSince1970: started) : Date())
+                } else {
+                    shared?.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
+                    AnalysisActivityStore.publish("paused")
+                }
             }
             return
         }
@@ -155,7 +162,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
         guard !isStopped, !paused else { return }
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.synchronize()
-        guard shared?.bool(forKey: "appOpen") != true else { return }
+        if shared?.bool(forKey: "appOpen") == true {
+            AnalysisActivityStore.publish("paused")
+            return
+        }
         let interval = PrototypeConfig.currentSendInterval()
         scheduleLock.lock()
         nextSend = CACurrentMediaTime() + interval

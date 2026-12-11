@@ -54,7 +54,6 @@ struct ScreenSamplerApp: App {
     private func setAppOpen(_ open: Bool) {
         UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(open, forKey: "appOpen")
         if open {
-            AnalysisActivityStore.publish("paused")
             AnalysisActivityStore.startIfNeeded()
         }
     }

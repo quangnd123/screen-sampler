@@ -5,6 +5,7 @@ struct ContentView: View {
     let delegate: AppDelegate
     @State private var selectedResult: ResultSelection?
     @State private var showNotificationSettings = false
+    @State private var testNotificationStatus: String?
     @State private var captureStartedAt: Date?
     @AppStorage("sendInterval", store: UserDefaults(suiteName: PrototypeConfig.appGroup))
     private var sendInterval = PrototypeConfig.sendInterval
@@ -20,7 +21,7 @@ struct ContentView: View {
                 Text("Trước khi dùng, bật 2 mục:").bold()
                 Text("1. Settings → Notifications → Screen Sharing → Allow Notifications")
                     .fixedSize(horizontal: false, vertical: true)
-                Text("2. Notifications → ScreenSampler → Allow Notifications, Banners, Immediate Delivery")
+                Text("2. Settings → Notifications → ScreenSampler → Allow Notifications và Banners. Nếu có Scheduled Summary, chọn Deliver Immediately.")
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Mở thông báo ScreenSampler") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
@@ -42,10 +43,11 @@ struct ContentView: View {
                 let active = shared?.bool(forKey: "broadcastActive") ?? false
                 let screenCaptured = UIScreen.main.isCaptured
                 let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
+                let phase = shared?.string(forKey: "activityPhase") ?? "paused"
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
                 let connectionTimedOut = screenCaptured && !active && context.date.timeIntervalSince(captureStartedAt ?? context.date) >= 10
                 VStack {
-                    Text(groupAvailable ? (active ? (next > 0 ? "Gửi request sau \(remaining) giây" : "Tạm dừng khi app đang mở") : (connectionTimedOut ? "Không kết nối được broadcast" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast"))) : "App Group chưa được cấu hình")
+                    Text(groupAvailable ? (active ? (phase == "sending" ? "Đang gửi" : phase == "analyzing" ? "Đang phân tích" : next > 0 ? "Gửi request sau \(remaining) giây" : "Tạm dừng khi app đang mở") : (connectionTimedOut ? "Không kết nối được broadcast" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast"))) : "App Group chưa được cấu hình")
                         .font(.headline)
                     Text(groupAvailable ? (connectionTimedOut ? "Dừng chia sẻ rồi bấm Start lại." : (shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu")) : "Kiểm tra App Group trong Signing & Capabilities của app và Broadcast Extension")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -75,6 +77,7 @@ struct ContentView: View {
                     .font(.footnote).foregroundStyle(.red)
             }
             Button("Thử banner") {
+                testNotificationStatus = "Đang gửi thông báo thử..."
                 let content = UNMutableNotificationContent()
                 content.title = "ScreenSampler"
                 content.body = "Kiểm tra banner"
@@ -82,9 +85,16 @@ struct ContentView: View {
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID())", content: content, trigger: nil)) { error in
                     ActivityLog.append(error == nil ? "TEST_NOTIFICATION_SENT" : "ERROR",
                                        message: error?.localizedDescription ?? "Đã gửi thông báo thử")
+                    DispatchQueue.main.async {
+                        testNotificationStatus = error.map { "Không gửi được: \($0.localizedDescription)" }
+                            ?? "Đã chuyển thông báo cho iOS. Nếu không thấy banner, đóng bảng Chia sẻ màn hình rồi kiểm tra Trung tâm thông báo và cài đặt Banner."
+                    }
                 }
             }
             .buttonStyle(.bordered)
+            if let testNotificationStatus {
+                Text(testNotificationStatus).font(.footnote).foregroundStyle(.secondary)
+            }
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 VStack(alignment: .leading) {
                     HStack {
@@ -150,7 +160,7 @@ struct ContentView: View {
             }
             Button("Để sau", role: .cancel) {}
         } message: {
-            Text("Cho phép thông báo, bật Banner và chọn Gửi ngay để thấy từ mới khi có kết quả.")
+            Text("Cho phép thông báo và bật Banner. Nếu ScreenSampler nằm trong Tóm tắt theo lịch, hãy chuyển sang Gửi ngay.")
         }
     }
 }
