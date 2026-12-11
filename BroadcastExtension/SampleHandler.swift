@@ -33,10 +33,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
         stopped = false
         waitingForBackground = true
         shared.set(false, forKey: "stopRequested")
+        shared.set(true, forKey: "extensionActivityExperiment")
         shared.set(true, forKey: "broadcastActive")
         shared.removeObject(forKey: "nextAnalysisAt")
         shared.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
         shared.synchronize()
+        AnalysisActivityStore.startExtensionExperiment()
         AnalysisActivityStore.publish("paused")
         ActivityLog.append("STARTED", message: "Broadcast đã bắt đầu")
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -193,6 +195,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         frameLock.unlock()
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.set(false, forKey: "broadcastActive")
+        shared?.set(false, forKey: "extensionActivityExperiment")
         shared?.removeObject(forKey: "nextAnalysisAt")
         shared?.set("Đã dừng", forKey: "analysisStatus")
         AnalysisActivityStore.endAll()
