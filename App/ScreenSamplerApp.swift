@@ -44,7 +44,7 @@ struct ScreenSamplerApp: App {
                     shared?.synchronize()
                     if shared?.bool(forKey: "broadcastActive") == true {
                         AnalysisActivityStore.startIfNeeded()
-                        if scenePhase != .background { AnalysisActivityStore.syncFromSharedState() }
+                        AnalysisActivityStore.syncFromSharedState()
                     } else {
                         AnalysisActivityStore.endAll()
                     }
@@ -54,11 +54,7 @@ struct ScreenSamplerApp: App {
 
     private func setAppOpen(_ open: Bool) {
         UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(open, forKey: "appOpen")
-        if open {
-            AnalysisActivityStore.startIfNeeded()
-            AnalysisActivityStore.syncFromSharedState()
-        } else {
-            AnalysisActivityStore.showUnsynced()
-        }
+        AnalysisActivityStore.startIfNeeded()
+        AnalysisActivityStore.syncFromSharedState()
     }
 }

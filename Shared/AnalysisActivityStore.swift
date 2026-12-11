@@ -55,18 +55,6 @@ enum AnalysisActivityStore {
         }
     }
 
-    static func showUnsynced() {
-        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
-        shared?.synchronize()
-        guard shared?.bool(forKey: "broadcastActive") == true else { return }
-        let state = AnalysisActivity.ContentState(phase: "unsynced", nextAt: nil, startedAt: nil)
-        Task {
-            for activity in Activity<AnalysisActivity>.activities {
-                await activity.update(ActivityContent(state: state, staleDate: nil))
-            }
-        }
-    }
-
     static func endAll() {
         Task {
             for activity in Activity<AnalysisActivity>.activities {
