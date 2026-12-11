@@ -63,10 +63,38 @@ enum AnalysisActivityStore {
     }
 
     static func endAll() {
+        guard !Activity<AnalysisActivity>.activities.isEmpty else { return }
         Task {
-            for activity in Activity<AnalysisActivity>.activities {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
+            await endAllActivities()
         }
+    }
+
+    static func endAllAndWait() {
+        let finished = DispatchSemaphore(value: 0)
+        Task.detached {
+            await endAllActivities(logEmpty: true)
+            finished.signal()
+        }
+        if finished.wait(timeout: .now() + 3) == .timedOut {
+            ActivityLog.append("ERROR", message: "Không kịp kết thúc Live Activity trước khi extension đóng")
+        }
+    }
+
+    private static func endAllActivities(logEmpty: Bool = false) async {
+        await pendingUpdateSnapshot()?.value
+        let activities = Activity<AnalysisActivity>.activities
+        if logEmpty || !activities.isEmpty {
+            ActivityLog.append("ACTIVITY_END", message: "Kết thúc \(activities.count) Live Activity")
+        }
+        for activity in activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    private static func pendingUpdateSnapshot() -> Task<Void, Never>? {
+        updateLock.lock()
+        let previous = pendingUpdate
+        updateLock.unlock()
+        return previous
     }
 }

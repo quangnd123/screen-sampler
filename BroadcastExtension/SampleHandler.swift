@@ -7,6 +7,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private let scheduleLock = NSLock()
     private let stopLock = NSLock()
     private let frameLock = NSLock()
+    private let stateLock = NSRecursiveLock()
     private var stopTimer: DispatchSourceTimer?
     private var frames: [(time: Double, image: Data)] = []
     private var lastSample = -Double.infinity
@@ -49,18 +50,35 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     override func broadcastPaused() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         paused = true
         frameLock.lock()
         frames.removeAll()
         frameLock.unlock()
+        scheduleLock.lock()
+        nextSend = .infinity
+        scheduleLock.unlock()
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.removeObject(forKey: "nextAnalysisAt")
+        shared?.set("Tạm dừng", forKey: "analysisStatus")
+        AnalysisActivityStore.publish("paused")
     }
     override func broadcastResumed() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         paused = false
         if analyzer.isBusy {
             scheduleLock.lock()
             nextSend = .infinity
             scheduleLock.unlock()
-            UserDefaults(suiteName: PrototypeConfig.appGroup)?.removeObject(forKey: "nextAnalysisAt")
+            let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+            shared?.removeObject(forKey: "nextAnalysisAt")
+            if shared?.bool(forKey: "appOpen") != true && shared?.bool(forKey: "deviceLocked") != true {
+                let started = shared?.double(forKey: "analysisStartedAt") ?? 0
+                AnalysisActivityStore.publish(started > 0 ? "analyzing" : "sending",
+                    startedAt: started > 0 ? Date(timeIntervalSince1970: started) : Date())
+            }
         } else {
             scheduleNext()
         }
@@ -76,7 +94,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
         stopLock.lock()
         let isStopped = stopped
         stopLock.unlock()
-        guard sampleBufferType == .video, !paused, !isStopped else { return }
+        guard sampleBufferType == .video, !isStopped else { return }
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard !paused else { return }
         if UserDefaults(suiteName: PrototypeConfig.appGroup)?.bool(forKey: "stopRequested") == true {
             stopBroadcast(requestedByUser: true)
             return
@@ -171,6 +192,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func scheduleNext() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         stopLock.lock()
         let isStopped = stopped
         stopLock.unlock()
@@ -195,8 +218,61 @@ final class SampleHandler: RPBroadcastSampleHandler {
         AnalysisActivityStore.publish("waiting", nextAt: Date().addingTimeInterval(interval))
     }
     private func checkStopRequested() {
-        if UserDefaults(suiteName: PrototypeConfig.appGroup)?.bool(forKey: "stopRequested") == true {
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.synchronize()
+        if shared?.bool(forKey: "stopRequested") == true {
             stopBroadcast(requestedByUser: true)
+            return
+        }
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard !stopped, !paused else { return }
+        if shared?.bool(forKey: "deviceLocked") == true {
+            if !waitingForUnlock {
+                waitingForUnlock = true
+                frameLock.lock()
+                frames.removeAll()
+                frameLock.unlock()
+                lastSample = -Double.infinity
+                scheduleLock.lock()
+                nextSend = .infinity
+                scheduleLock.unlock()
+                shared?.set("Tạm dừng khi màn hình khóa", forKey: "analysisStatus")
+                AnalysisActivityStore.publish("paused")
+            }
+            return
+        }
+        if waitingForUnlock {
+            waitingForUnlock = false
+            waitingForBackground = true
+        }
+        if shared?.bool(forKey: "appOpen") == true {
+            if !waitingForBackground {
+                waitingForBackground = true
+                frameLock.lock()
+                frames.removeAll()
+                frameLock.unlock()
+                lastSample = -Double.infinity
+                scheduleLock.lock()
+                nextSend = .infinity
+                scheduleLock.unlock()
+                shared?.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
+                AnalysisActivityStore.publish("paused")
+            }
+        } else if waitingForBackground {
+            waitingForBackground = false
+            ActivityLog.append("RESUMED", message: "App ra nền; bắt đầu chu kỳ mới")
+            if analyzer.isBusy {
+                scheduleLock.lock()
+                nextSend = .infinity
+                scheduleLock.unlock()
+                let started = shared?.double(forKey: "analysisStartedAt") ?? 0
+                shared?.set(started > 0 ? "Đang phân tích" : "Đang gửi", forKey: "analysisStatus")
+                AnalysisActivityStore.publish(started > 0 ? "analyzing" : "sending",
+                    startedAt: started > 0 ? Date(timeIntervalSince1970: started) : Date())
+            } else {
+                scheduleNext()
+            }
         }
     }
 
@@ -215,7 +291,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         shared?.set(false, forKey: "broadcastActive")
         shared?.removeObject(forKey: "nextAnalysisAt")
         shared?.set("Đã dừng", forKey: "analysisStatus")
-        AnalysisActivityStore.endAll()
+        AnalysisActivityStore.endAllAndWait()
         if requestedByUser {
             DispatchQueue.main.async { [weak self] in
                 self?.finishBroadcastWithError(NSError(domain: "ScreenSampler", code: 0,

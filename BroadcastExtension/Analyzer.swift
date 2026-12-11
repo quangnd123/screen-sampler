@@ -74,8 +74,9 @@ final class Analyzer {
             self.videoURL = url
             let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
             shared?.synchronize()
-            guard shared?.bool(forKey: "appOpen") != true else {
-                self.finishLocked(id: id, event: "SKIPPED", message: "App đang mở")
+            guard shared?.bool(forKey: "appOpen") != true,
+                  shared?.bool(forKey: "deviceLocked") != true else {
+                self.finishLocked(id: id, event: "SKIPPED", message: "App đang mở hoặc màn hình khóa")
                 self.lock.unlock()
                 return
             }
@@ -96,8 +97,9 @@ final class Analyzer {
             request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
             shared?.synchronize()
-            guard shared?.bool(forKey: "appOpen") != true else {
-                self.finishLocked(id: id, event: "SKIPPED", message: "App đang mở")
+            guard shared?.bool(forKey: "appOpen") != true,
+                  shared?.bool(forKey: "deviceLocked") != true else {
+                self.finishLocked(id: id, event: "SKIPPED", message: "App đang mở hoặc màn hình khóa")
                 self.lock.unlock()
                 return
             }
@@ -113,8 +115,8 @@ final class Analyzer {
             self.timer = deadline
             deadline.resume()
             ActivityLog.append("SENT", requestID: id, message: "Đã gửi MP4")
-            self.setStatus("Đang phân tích")
-            if shared?.bool(forKey: "appOpen") != true {
+            if shared?.bool(forKey: "appOpen") != true && shared?.bool(forKey: "deviceLocked") != true {
+                self.setStatus("Đang phân tích")
                 AnalysisActivityStore.publish("analyzing", startedAt: Date())
             }
             newTask.resume()

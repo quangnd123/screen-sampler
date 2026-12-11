@@ -19,6 +19,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(false, forKey: "deviceLocked")
     }
 
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(false, forKey: "appOpen")
+    }
+
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.set(true, forKey: "appOpen")
+        shared?.set(!application.isProtectedDataAvailable, forKey: "deviceLocked")
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
         ActivityLog.append("NOTIFICATION_PRESENT", requestID: notification.request.identifier, message: "iOS yêu cầu app hiển thị banner")
