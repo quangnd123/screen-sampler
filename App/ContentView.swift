@@ -43,11 +43,11 @@ struct ContentView: View {
                 let active = shared?.bool(forKey: "broadcastActive") ?? false
                 let screenCaptured = UIScreen.main.isCaptured
                 let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
-                let phase = shared?.string(forKey: "activityPhase") ?? "paused"
+                let phase = shared?.string(forKey: "activityPhase") ?? "unsynced"
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
                 let connectionTimedOut = screenCaptured && !active && context.date.timeIntervalSince(captureStartedAt ?? context.date) >= 10
                 VStack {
-                    Text(groupAvailable ? (active ? (phase == "sending" ? "Đang gửi" : phase == "analyzing" ? "Đang phân tích" : next > 0 ? "Gửi request sau \(remaining) giây" : "Tạm dừng khi app đang mở") : (connectionTimedOut ? "Không kết nối được broadcast" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast"))) : "App Group chưa được cấu hình")
+                    Text(groupAvailable ? (active ? (phase == "sending" ? "Đang gửi" : phase == "analyzing" ? "Đang phân tích" : next > 0 ? "Gửi request sau \(remaining) giây" : phase == "paused" ? "Tạm dừng khi app đang mở" : "Chưa đồng bộ") : (connectionTimedOut ? "Không kết nối được broadcast" : (screenCaptured ? "Đang kết nối broadcast..." : "Chưa bắt đầu broadcast"))) : "App Group chưa được cấu hình")
                         .font(.headline)
                     Text(groupAvailable ? (connectionTimedOut ? "Dừng chia sẻ rồi bấm Start lại." : (shared?.string(forKey: "analysisStatus") ?? "Nhấn nút trên để bắt đầu")) : "Kiểm tra App Group trong Signing & Capabilities của app và Broadcast Extension")
                         .font(.footnote).foregroundStyle(.secondary)

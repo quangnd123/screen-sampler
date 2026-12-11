@@ -24,7 +24,7 @@ enum AnalysisActivityStore {
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.synchronize()
         guard shared?.bool(forKey: "broadcastActive") == true else { return }
-        let phase = shared?.string(forKey: "activityPhase") ?? "paused"
+        let phase = shared?.string(forKey: "activityPhase") ?? "unsynced"
         let timestamp = shared?.double(forKey: "nextAnalysisAt") ?? 0
         let started = shared?.double(forKey: "activityStartedAt") ?? 0
         let state = AnalysisActivity.ContentState(phase: phase,
@@ -35,6 +35,35 @@ enum AnalysisActivityStore {
                                      content: ActivityContent(state: state, staleDate: nil), pushType: nil)
         } catch {
             ActivityLog.append("ERROR", message: "Live Activity: \(error.localizedDescription)")
+        }
+    }
+
+    static func syncFromSharedState() {
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.synchronize()
+        guard shared?.bool(forKey: "broadcastActive") == true else { return }
+        let phase = shared?.string(forKey: "activityPhase") ?? "unsynced"
+        let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
+        let started = shared?.double(forKey: "activityStartedAt") ?? 0
+        let state = AnalysisActivity.ContentState(phase: phase,
+            nextAt: next > 0 ? Date(timeIntervalSince1970: next) : nil,
+            startedAt: started > 0 ? Date(timeIntervalSince1970: started) : nil)
+        Task {
+            for activity in Activity<AnalysisActivity>.activities where activity.content.state != state {
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
+        }
+    }
+
+    static func showUnsynced() {
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.synchronize()
+        guard shared?.bool(forKey: "broadcastActive") == true else { return }
+        let state = AnalysisActivity.ContentState(phase: "unsynced", nextAt: nil, startedAt: nil)
+        Task {
+            for activity in Activity<AnalysisActivity>.activities {
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
         }
     }
 

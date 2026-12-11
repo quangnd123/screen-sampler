@@ -44,6 +44,7 @@ struct ScreenSamplerApp: App {
                     shared?.synchronize()
                     if shared?.bool(forKey: "broadcastActive") == true {
                         AnalysisActivityStore.startIfNeeded()
+                        if scenePhase != .background { AnalysisActivityStore.syncFromSharedState() }
                     } else {
                         AnalysisActivityStore.endAll()
                     }
@@ -55,6 +56,9 @@ struct ScreenSamplerApp: App {
         UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(open, forKey: "appOpen")
         if open {
             AnalysisActivityStore.startIfNeeded()
+            AnalysisActivityStore.syncFromSharedState()
+        } else {
+            AnalysisActivityStore.showUnsynced()
         }
     }
 }

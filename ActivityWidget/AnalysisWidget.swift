@@ -63,7 +63,8 @@ struct AnalysisWidget: Widget {
         case "waiting": "Lượt tiếp theo"
         case "sending": "Đang gửi"
         case "analyzing": "Đang phân tích"
-        default: "Tạm dừng"
+        case "paused": "Tạm dừng"
+        default: "Chưa đồng bộ"
         }
     }
 
