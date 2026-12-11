@@ -14,6 +14,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var paused = false
     private var stopped = false
     private var waitingForBackground = true
+    private var waitingForUnlock = false
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         ActivityLog.append("EXTENSION_ENTERED", message: "ReplayKit đã gọi BroadcastExtension")
@@ -32,6 +33,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         paused = false
         stopped = false
         waitingForBackground = true
+        waitingForUnlock = false
         shared.set(false, forKey: "stopRequested")
         shared.set(true, forKey: "broadcastActive")
         shared.removeObject(forKey: "nextAnalysisAt")
@@ -82,6 +84,26 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let now = CACurrentMediaTime()
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.synchronize()
+        if shared?.bool(forKey: "deviceLocked") == true {
+            if !waitingForUnlock {
+                waitingForUnlock = true
+                frameLock.lock()
+                frames.removeAll()
+                frameLock.unlock()
+                lastSample = -Double.infinity
+                scheduleLock.lock()
+                nextSend = .infinity
+                scheduleLock.unlock()
+                shared?.removeObject(forKey: "nextAnalysisAt")
+                shared?.set("Tạm dừng khi màn hình khóa", forKey: "analysisStatus")
+                AnalysisActivityStore.publish("paused")
+            }
+            return
+        }
+        if waitingForUnlock {
+            waitingForUnlock = false
+            waitingForBackground = true
+        }
         if shared?.bool(forKey: "appOpen") == true {
             if !waitingForBackground {
                 waitingForBackground = true
@@ -90,15 +112,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 frameLock.unlock()
                 lastSample = -Double.infinity
                 shared?.removeObject(forKey: "nextAnalysisAt")
-                if analyzer.isBusy {
-                    let started = shared?.double(forKey: "analysisStartedAt") ?? 0
-                    shared?.set(started > 0 ? "Đang phân tích" : "Đang gửi", forKey: "analysisStatus")
-                    AnalysisActivityStore.publish(started > 0 ? "analyzing" : "sending",
-                        startedAt: started > 0 ? Date(timeIntervalSince1970: started) : Date())
-                } else {
-                    shared?.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
-                    AnalysisActivityStore.publish("paused")
-                }
+                shared?.set("Tạm dừng khi app đang mở", forKey: "analysisStatus")
+                AnalysisActivityStore.publish("paused")
             }
             return
         }
@@ -159,10 +174,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
         stopLock.lock()
         let isStopped = stopped
         stopLock.unlock()
-        guard !isStopped, !paused else { return }
+        guard !isStopped else { return }
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.synchronize()
-        if shared?.bool(forKey: "appOpen") == true {
+        if paused || shared?.bool(forKey: "appOpen") == true || shared?.bool(forKey: "deviceLocked") == true {
+            scheduleLock.lock()
+            nextSend = .infinity
+            scheduleLock.unlock()
+            shared?.removeObject(forKey: "nextAnalysisAt")
+            shared?.set(shared?.bool(forKey: "deviceLocked") == true ? "Tạm dừng khi màn hình khóa" : "Tạm dừng khi app đang mở", forKey: "analysisStatus")
             AnalysisActivityStore.publish("paused")
             return
         }

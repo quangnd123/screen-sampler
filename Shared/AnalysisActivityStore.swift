@@ -2,6 +2,21 @@ import ActivityKit
 import Foundation
 
 enum AnalysisActivityStore {
+    private static let updateLock = NSLock()
+    private static var pendingUpdate: Task<Void, Never>?
+
+    private static func update(_ state: AnalysisActivity.ContentState) {
+        updateLock.lock()
+        let previous = pendingUpdate
+        pendingUpdate = Task {
+            await previous?.value
+            for activity in Activity<AnalysisActivity>.activities where activity.content.state != state {
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
+        }
+        updateLock.unlock()
+    }
+
     static func publish(_ phase: String, nextAt: Date? = nil, startedAt: Date? = nil) {
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.set(phase, forKey: "activityPhase")
@@ -11,11 +26,7 @@ enum AnalysisActivityStore {
         else { shared?.removeObject(forKey: "activityStartedAt") }
         shared?.synchronize()
         let state = AnalysisActivity.ContentState(phase: phase, nextAt: nextAt, startedAt: startedAt)
-        Task {
-            for activity in Activity<AnalysisActivity>.activities {
-                await activity.update(ActivityContent(state: state, staleDate: nil))
-            }
-        }
+        update(state)
     }
 
     static func startIfNeeded() {
@@ -48,11 +59,7 @@ enum AnalysisActivityStore {
         let state = AnalysisActivity.ContentState(phase: phase,
             nextAt: next > 0 ? Date(timeIntervalSince1970: next) : nil,
             startedAt: started > 0 ? Date(timeIntervalSince1970: started) : nil)
-        Task {
-            for activity in Activity<AnalysisActivity>.activities where activity.content.state != state {
-                await activity.update(ActivityContent(state: state, staleDate: nil))
-            }
-        }
+        update(state)
     }
 
     static func endAll() {

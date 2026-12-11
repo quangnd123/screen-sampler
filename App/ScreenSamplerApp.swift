@@ -7,7 +7,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(!application.isProtectedDataAvailable, forKey: "deviceLocked")
         return true
+    }
+
+    func applicationProtectedDataWillBecomeUnavailable(_ application: UIApplication) {
+        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(true, forKey: "deviceLocked")
+    }
+
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(false, forKey: "deviceLocked")
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -53,7 +62,9 @@ struct ScreenSamplerApp: App {
     }
 
     private func setAppOpen(_ open: Bool) {
-        UserDefaults(suiteName: PrototypeConfig.appGroup)?.set(open, forKey: "appOpen")
+        let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
+        shared?.set(open, forKey: "appOpen")
+        if open { shared?.set(!UIApplication.shared.isProtectedDataAvailable, forKey: "deviceLocked") }
         AnalysisActivityStore.startIfNeeded()
         AnalysisActivityStore.syncFromSharedState()
     }
