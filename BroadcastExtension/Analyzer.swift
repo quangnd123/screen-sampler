@@ -117,9 +117,10 @@ final class Analyzer {
             ActivityLog.append("SENT", requestID: id, message: "Đã gửi MP4")
             if shared?.bool(forKey: "appOpen") != true && shared?.bool(forKey: "deviceLocked") != true {
                 self.setStatus("Đang phân tích")
-                AnalysisActivityStore.publish("analyzing", startedAt: Date())
+                AnalysisStatusStore.publish("analyzing")
             }
             newTask.resume()
+            self.notifyProgress(id: id)
             self.lock.unlock()
         }
     }
@@ -235,6 +236,16 @@ final class Analyzer {
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
                 if let error { ActivityLog.append("ERROR", message: "Thông báo: \(error.localizedDescription)") }
+        }
+    }
+
+    private func notifyProgress(id: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Đã gửi yêu cầu"
+        content.body = "Đang phân tích..."
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "processing-\(id)", content: content, trigger: nil)) { error in
+                if let error { ActivityLog.append("ERROR", requestID: id, message: "Thông báo: \(error.localizedDescription)") }
         }
     }
 

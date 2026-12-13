@@ -43,7 +43,7 @@ struct ContentView: View {
                 let active = shared?.bool(forKey: "broadcastActive") ?? false
                 let screenCaptured = UIScreen.main.isCaptured
                 let next = shared?.double(forKey: "nextAnalysisAt") ?? 0
-                let phase = shared?.string(forKey: "activityPhase") ?? "unsynced"
+                let phase = shared?.string(forKey: "analysisPhase") ?? "unsynced"
                 let remaining = max(0, Int(ceil(next - context.date.timeIntervalSince1970)))
                 let connectionTimedOut = screenCaptured && !active && context.date.timeIntervalSince(captureStartedAt ?? context.date) >= 10
                 VStack {

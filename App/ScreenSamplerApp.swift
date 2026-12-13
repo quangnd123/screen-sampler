@@ -58,16 +58,6 @@ struct ScreenSamplerApp: App {
             ContentView(delegate: delegate)
                 .onAppear { setAppOpen(scenePhase != .background) }
                 .onChange(of: scenePhase) { _, phase in setAppOpen(phase != .background) }
-                .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-                    let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
-                    shared?.synchronize()
-                    if shared?.bool(forKey: "broadcastActive") == true {
-                        AnalysisActivityStore.startIfNeeded()
-                        AnalysisActivityStore.syncFromSharedState()
-                    } else {
-                        AnalysisActivityStore.endAll()
-                    }
-                }
         }
     }
 
@@ -75,7 +65,5 @@ struct ScreenSamplerApp: App {
         let shared = UserDefaults(suiteName: PrototypeConfig.appGroup)
         shared?.set(open, forKey: "appOpen")
         if open { shared?.set(!UIApplication.shared.isProtectedDataAvailable, forKey: "deviceLocked") }
-        AnalysisActivityStore.startIfNeeded()
-        AnalysisActivityStore.syncFromSharedState()
     }
 }
